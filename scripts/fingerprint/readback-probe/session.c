@@ -4,11 +4,15 @@
 #include "../spi/transport.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/gpio.h>
 #include <mbedtls/platform_util.h>
 #include <mbedtls/ssl.h>
+#include <poll.h>
 #include <psa/crypto.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/random.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -17,11 +21,13 @@
 #define KEY_PATH "/var/lib/fingerprint-gxfp5120.psk"
 #endif
 
+enum { IMAGE_RECORD = 0x1e45, IMAGE_PLAINTEXT = 7688 };
+
 struct link {
   int fd;
   uint16_t counter;
   long start;
-  uint8_t input[252];
+  uint8_t input[IMAGE_RECORD];
   size_t length, consumed;
   unsigned int sent, received;
 };
@@ -123,9 +129,110 @@ static int receive_tls(void *ctx, unsigned char *buf, size_t wanted) {
   return (int)wanted;
 }
 
-int gxfp_session(int fd, const uint8_t *hello, size_t length) {
+static int image_irq(void) {
+  char path[128];
+  ssize_t n =
+      readlink("/sys/bus/gpio/devices/gpiochip0", path, sizeof(path) - 1);
+  if (n < 0 || n == sizeof(path) - 1)
+    return -1;
+  path[n] = 0;
+  static const char suffix[] = "/INT34C5:00/gpiochip0";
+  if ((size_t)n < sizeof(suffix) - 1 ||
+      strcmp(path + n - sizeof(suffix) + 1, suffix) != 0)
+    return -1;
+  int chip = open("/dev/gpiochip0", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (chip < 0)
+    return -1;
+  struct gpio_v2_line_request req = {
+      .offsets = {279},
+      .num_lines = 1,
+      .consumer = "gxfp-capture-probe",
+      .config.flags = GPIO_V2_LINE_FLAG_INPUT | GPIO_V2_LINE_FLAG_EDGE_RISING,
+  };
+  int ret = ioctl(chip, GPIO_V2_GET_LINE_IOCTL, &req);
+  close(chip);
+  return ret < 0 ? -1 : req.fd;
+}
+
+/* An image spans several IRQ-delimited 256-byte parcels. After the exact
+ * envelope and TLS header, take exactly one record and let TLS verify its MAC.
+ */
+static int collect_image(struct link *io, int irq) {
+  static const uint8_t header[] = {0xb0, 0x45, 0x1e, 0x13, 0x17,
+                                   3,    3,    0x1e, 0x40};
+  unsigned int parcels = 0;
+  while (!expired(io) && parcels < 256) {
+    struct pollfd p = {.fd = irq, .events = POLLIN};
+    int ready = poll(&p, 1, 25);
+    if (!ready || (ready < 0 && errno == EINTR))
+      continue;
+    struct gpio_v2_line_event event;
+    if (ready < 0 || !(p.revents & POLLIN) ||
+        read(irq, &event, sizeof(event)) != sizeof(event))
+      return -1;
+    uint8_t status[4], window[256];
+    if (sensor_read_mailbox(io->fd, status, window) != 0)
+      return -1;
+    parcels++;
+    size_t start = 0;
+    if (!io->length) {
+      while (start + sizeof(header) <= sizeof(window) &&
+             memcmp(window + start, header, sizeof(header)))
+        start++;
+      if (start + sizeof(header) > sizeof(window))
+        continue;
+      start += 4; /* drop the ITE header, but retain the TLS record header */
+    }
+    size_t n = sizeof(window) - start;
+    if (n > IMAGE_RECORD - io->length)
+      n = IMAGE_RECORD - io->length;
+    memcpy(io->input + io->length, window + start, n);
+    io->length += n;
+    if (io->length == IMAGE_RECORD)
+      break;
+  }
+  printf("capture_parcels=%u\ncapture_record_bytes=%zu\n", parcels, io->length);
+  return io->length == IMAGE_RECORD ? 0 : -1;
+}
+
+static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
+  int irq = image_irq();
+  if (irq < 0) {
+    puts("result=capture_irq_unavailable");
+    return -1;
+  }
+  /* Reference 20 image request only. Do not send its calibration/config. */
+  uint16_t counter = io->counter++;
+  const uint8_t cmd[] = {
+      0xcc, 0xf2, counter, counter >> 8, 0xa0, 6, 0, 0xa6, 0x20, 3,
+      0,    1,    0,       0x86,         0,    0};
+  io->start = sensor_milliseconds();
+  io->length = io->consumed = 0;
+  int ret =
+      io->start < 0 || sensor_write_fragment(io->fd, cmd, sizeof(cmd)) != 0
+          ? -1
+          : collect_image(io, irq);
+  close(irq);
+  if (ret) {
+    puts("result=capture_record_unavailable");
+    return -1;
+  }
+  uint8_t image[IMAGE_PLAINTEXT];
+  ret = mbedtls_ssl_read(tls, image, sizeof(image));
+  bool valid = ret == IMAGE_PLAINTEXT &&
+               !memcmp(image, "\x20\x0a\x1e\x00", 4) &&
+               mbedtls_ssl_get_bytes_avail(tls) == 0;
+  mbedtls_platform_zeroize(image, sizeof(image));
+  if (!valid)
+    printf("capture_tls_read=%d\nresult=capture_image_unverified\n", ret);
+  else
+    puts("result=capture_image_verified");
+  return valid ? 0 : -1;
+}
+
+int gxfp_session(int fd, const uint8_t *hello, size_t length, bool capture) {
   struct link io = {.fd = fd, .counter = 3, .start = sensor_milliseconds()};
-  if (io.start < 0 || length > sizeof(io.input) || !length)
+  if (io.start < 0 || length > 252 || !length)
     return 1;
   memcpy(io.input, hello, length);
   io.length = length;
@@ -165,8 +272,11 @@ int gxfp_session(int fd, const uint8_t *hello, size_t length) {
          io.received);
   if (ret)
     printf("tls_error=%d\nresult=tls_handshake_failed\n", ret);
-  else
+  else {
     puts("result=tls_handshake_verified");
+    if (capture)
+      ret = capture_image(&io, &tls);
+  }
   mbedtls_ssl_free(&tls);
   mbedtls_ssl_config_free(&config);
   return ret ? 2 : 0;

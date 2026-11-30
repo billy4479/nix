@@ -7,7 +7,7 @@
 }:
 stdenv.mkDerivation {
   pname = "gxfp-readback-probe";
-  version = "4";
+  version = "5";
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -22,7 +22,6 @@ stdenv.mkDerivation {
     buildPackages.shellcheck
   ];
   dontPatchShebangs = true;
-  buildInputs = [ mbedtls ];
   NIX_CFLAGS_COMPILE = "-I${mbedtls}/include";
   NIX_LDFLAGS = "-L${mbedtls}/lib";
   buildPhase = # sh

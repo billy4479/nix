@@ -87,10 +87,11 @@ static int query(int fd, FILE *raw, enum sensor_query kind, uint16_t sequence,
 }
 
 static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
-               bool handshake) {
+               bool handshake, bool capture) {
   if (sensor_configure(fd) != 0)
     return 1;
-  puts(handshake    ? "profile=ite-20066-tls-handshake-v1"
+  puts(capture      ? "profile=ite-20066-capture-v1"
+       : handshake  ? "profile=ite-20066-tls-handshake-v1"
        : hello_only ? "profile=ite-20066-tls-hello-v1"
        : hash_only  ? "profile=ite-20066-hash-diagnostic-v1"
                     : "profile=ite-20066-key-readback-v2");
@@ -114,7 +115,7 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     printf("tls_start_ack=%s\n", reply.ack ? "yes" : "no");
     if (result == 0 && handshake) {
       puts("tls_clienthello=received");
-      return gxfp_session(fd, reply.data, reply.length);
+      return gxfp_session(fd, reply.data, reply.length, capture);
     }
     puts(result == 0 ? "result=tls_clienthello_received"
                      : "result=tls_clienthello_unavailable");
@@ -178,12 +179,14 @@ int main(int argc, char **argv) {
          "--verify-tls tests the handshake using the existing local key.\n"
          "Requires a private output directory. No GPIO requests, reset, "
          "configuration,\n"
-         "scan, enrollment, key upload or fallback.");
+         "enrollment, key upload or fallback. --capture-one uses IRQ input\n"
+         "and attempts one authenticated image without saving pixels.");
     return 0;
   }
   bool hash_only = argc == 3 && !strcmp(argv[1], "--check-hash");
   bool hello_only = argc == 3 && !strcmp(argv[1], "--check-clienthello");
-  bool handshake = argc == 3 && !strcmp(argv[1], "--verify-tls");
+  bool capture = argc == 3 && !strcmp(argv[1], "--capture-one");
+  bool handshake = capture || (argc == 3 && !strcmp(argv[1], "--verify-tls"));
   if (argc != 2 && !hash_only && !hello_only && !handshake) {
     fprintf(stderr, "Use the reviewed run.sh as sudo\n");
     return 1;
@@ -211,7 +214,8 @@ int main(int argc, char **argv) {
   }
   setvbuf(stdout, NULL, _IOLBF, 0);
   int fd = sensor_open(argv[argc == 3 ? 2 : 1]);
-  int result = fd < 0 ? 1 : run(fd, raw, hash_only, hello_only, handshake);
+  int result =
+      fd < 0 ? 1 : run(fd, raw, hash_only, hello_only, handshake, capture);
   if (fd >= 0)
     close(fd);
   if (fclose(raw) != 0)

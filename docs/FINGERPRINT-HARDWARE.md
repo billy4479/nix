@@ -332,6 +332,14 @@ driver was unbound on exit. This points to leftover sensor state, not a TLS
 key failure. Try the full handshake directly after a cold shutdown and power-on,
 without running the ClientHello-only probe first. Do not reprovision.
 
+The full handshake succeeded after a cold start on real hardware: four outgoing
+and three incoming TLS records after ClientHello, peer Finished verified, zero
+SPI errors, and cleanup restored the unbound sensor. The `--capture-one` probe
+builds on that session, requests only GPIO 279 as a rising-edge input, and
+sends one image request without the reference laptop's calibration or mode
+sequence. It requires an authenticated image record with the expected header
+and length and does not save pixels or enroll a template.
+
 ## Consequences for bring-up
 
 - The declared mode-0/10 MHz ITE transport now has a successful live version
