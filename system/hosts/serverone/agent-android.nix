@@ -110,6 +110,7 @@ in
       "agent-android-network.service"
     ];
     path = [ pkgs.systemd ];
+    environment.ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL = "5";
     serviceConfig = {
       Type = "notify";
       NotifyAccess = "all";
@@ -121,8 +122,10 @@ in
       ExecStartPre = "+${pkgs.coreutils}/bin/install -d -m 0700 -o agent-android -g agent-android ${state}";
       ExecStart = "${lib.getExe app} run-emulator --state ${state} --sdk ${sdk}/libexec/android-sdk";
       TimeoutStartSec = 125;
-      TimeoutStopSec = 10;
-      KillMode = "control-group";
+      # Let the launcher stop the emulator, then kill any remaining helpers.
+      # Keep the unit timeout below the broker's 25-second stop deadline.
+      TimeoutStopSec = 20;
+      KillMode = "mixed";
       PrivateTmp = true;
       ProtectSystem = "strict";
       ProtectHome = true;

@@ -4,6 +4,7 @@ import logging
 import os
 import secrets
 import shutil
+import signal
 import socket
 import socketserver
 import subprocess
@@ -108,10 +109,19 @@ def configure_avd(state, sdk):
 
 def run_emulator(state, sdk):
     logging.basicConfig(level=logging.INFO)
+    stopping = False
+
+    def stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
     configure_avd(state, sdk)
     emulator = sdk / "emulator/emulator"
     adb = str(sdk / "platform-tools/adb")
     subprocess.run([emulator, "-accel-check"], timeout=10, check=True)
+    if stopping:
+        return
     with subprocess.Popen(
         [
             emulator,
@@ -148,22 +158,42 @@ def run_emulator(state, sdk):
 
         try:
             deadline = time.monotonic() + 100
-            while time.monotonic() < deadline and process.poll() is None:
+            while (
+                not stopping and time.monotonic() < deadline and process.poll() is None
+            ):
                 if ready("shell", "getprop", "sys.boot_completed") == b"1" and ready(
                     "shell", "pm", "path", "android"
                 ).startswith(b"package:"):
                     break
                 time.sleep(1)
             else:
-                raise RuntimeError("Android did not boot within the service deadline")
+                if not stopping:
+                    raise RuntimeError(
+                        "Android did not boot within the service deadline"
+                    )
+            if stopping:
+                return
             # Free the emulator transport for the lease's own ADB server.
             subprocess.run([adb, "kill-server"], timeout=5, check=True)
             with DeviceServer(str(TRANSPORT), DeviceProxy) as server:
                 server.timeout = 0.5
-                subprocess.run(["systemd-notify", "--ready"], timeout=5, check=True)
-                while process.poll() is None:
+                if not stopping:
+                    subprocess.run(["systemd-notify", "--ready"], timeout=5, check=True)
+                while not stopping and process.poll() is None:
                     server.handle_request()
-                raise RuntimeError(f"Android emulator exited: {process.returncode}")
+                if not stopping:
+                    raise RuntimeError(f"Android emulator exited: {process.returncode}")
         finally:
             if process.poll() is None:
-                process.kill()
+                process.terminate()
+                try:
+                    process.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+            # The emulator can restart its private ADB server after readiness.
+            # Stop it after the emulator; systemd reaps any lingering helpers.
+            try:
+                subprocess.run([adb, "kill-server"], timeout=3, capture_output=True)
+            except subprocess.TimeoutExpired:
+                logging.warning("Timed out stopping the emulator's ADB server")

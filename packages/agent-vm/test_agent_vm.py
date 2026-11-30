@@ -1,12 +1,70 @@
+import signal
 import socket
+import subprocess
 import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from agent_vm import connect, load_profile, rpc
+from android_vm import run_emulator
 from broker import LEASE_SECONDS, QUEUE_SECONDS, Broker, Rejected, Server
+
+
+class EmulatorTests(unittest.TestCase):
+    def test_sigterm_stops_emulator_before_private_adb(self):
+        for needs_kill in (False, True):
+            with (
+                self.subTest(needs_kill=needs_kill),
+                patch("android_vm.configure_avd"),
+                patch("android_vm.signal.signal") as install_signal,
+                patch("android_vm.subprocess.Popen") as popen,
+                patch("android_vm.subprocess.check_output") as ready,
+                patch("android_vm.subprocess.run") as run,
+                patch("android_vm.DeviceServer") as device_server,
+            ):
+                sdk = Path("/sdk")
+                process = popen.return_value.__enter__.return_value
+                process.poll.return_value = None
+                if needs_kill:
+                    process.wait.side_effect = [
+                        subprocess.TimeoutExpired("emulator", 8),
+                        0,
+                    ]
+                ready.side_effect = [
+                    b"1",
+                    b"package:/system/framework/framework-res.apk",
+                ]
+
+                def request_stop():
+                    signum, handler = install_signal.call_args.args
+                    self.assertEqual(signum, signal.SIGTERM)
+                    handler(signum, None)
+
+                server = device_server.return_value.__enter__.return_value
+                server.handle_request.side_effect = request_stop
+
+                def check_shutdown_order(*args, **kwargs):
+                    if kwargs.get("capture_output"):
+                        process.terminate.assert_called_once_with()
+                        if needs_kill:
+                            process.kill.assert_called_once_with()
+                            self.assertEqual(
+                                process.wait.call_args_list,
+                                [call(timeout=8), call(timeout=2)],
+                            )
+                        else:
+                            process.kill.assert_not_called()
+                            process.wait.assert_called_once_with(timeout=8)
+
+                run.side_effect = check_shutdown_order
+                run_emulator(Path("/state"), sdk)
+                run.assert_called_with(
+                    ["/sdk/platform-tools/adb", "kill-server"],
+                    timeout=3,
+                    capture_output=True,
+                )
 
 
 class FakeVM:
