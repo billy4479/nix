@@ -46,14 +46,11 @@ backups for important database and user data before pruning old snapshots.
 
 ## Rollout on the existing host
 
-The initial `pending` list defers enforcement for existing unsplit volumes.
-Pending paths stay on their current datasets and retain existing snapshot
-coverage. The [workspace cutover](SERVERONE_WORKSPACE_CUTOVER.md) also enables
-separate storage for the T3 Code private Nix store. Create and mount both before
-activation; the private store may be rebuilt from empty. Migrate other caches
-and persistent volumes in batches, or use the [single-window cutover guide](SERVERONE_VOLUME_CUTOVER.md) for the entire pending list.
-Only remove a path from `pending` after migration or confirmation that it can
-be provisioned empty. New paths are enforced by default.
+All managed volumes are now enforced in the Nix configuration. The
+[workspace cutover](SERVERONE_WORKSPACE_CUTOVER.md) and
+[single-window cutover](SERVERONE_VOLUME_CUTOVER.md) document how the live
+volumes were migrated. For a future volume with existing data, migrate the
+populated path before activating a generation that expects its own dataset.
 
 Do the migration as root over a separate SSH session, not from T3 Code. This is
 an operator-run maintenance step, not a Disko reformat or an activation script.
@@ -82,8 +79,7 @@ an operator-run maintenance step, not a Disko reformat or an activation script.
    `apps`: the parent will continue snapshotting those blocks. Set the new
    dataset's `mountpoint` to its final path and verify it with
    `findmnt --mountpoint <path>`. Repeat for each exclusion.
-4. Remove the batch paths from `pending` and switch to the new NixOS
-   generation. Restart writers and resume the timers. Verify at least one
+4. Once the mount checks pass, switch to the new NixOS generation. Restart writers and resume the timers. Verify at least one
    automatic snapshot run: the parent and dedicated persistent datasets
    should get snapshots, and the cache datasets should get none. A new parent
    snapshot may have empty mountpoint directories, but should not contain

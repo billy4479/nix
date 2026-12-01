@@ -54,54 +54,6 @@
     };
   };
 
-  # Temporary rollout inventory. Remove a path only after the operator has
-  # migrated it or confirmed that it is safe to provision empty. New paths
-  # are not added here. Existing shared datasets need no migration entry.
-  pending = [
-    "/mnt/HDD/apps/immich/model-cache"
-    "/mnt/HDD/apps/immich/upload"
-    "/mnt/HDD/apps/mc-runner/Friends-Git"
-    "/mnt/HDD/apps/opencloud"
-    "/mnt/HDD/apps/syncthing"
-    "/mnt/SSD/agent-config"
-    "/mnt/SSD/apps/agent-up"
-    "/mnt/SSD/apps/bind9/cache"
-    "/mnt/SSD/apps/bind9/lib"
-    "/mnt/SSD/apps/bind9/log"
-    "/mnt/SSD/apps/byparr/cache"
-    "/mnt/SSD/apps/certbot/config"
-    "/mnt/SSD/apps/certbot/logs"
-    "/mnt/SSD/apps/certbot/work"
-    "/mnt/SSD/apps/ff"
-    "/mnt/SSD/apps/game-server-runner"
-    "/mnt/SSD/apps/giuoco-del-divertimento"
-    "/mnt/SSD/apps/grafana/lib"
-    "/mnt/SSD/apps/heascale/headplane"
-    "/mnt/SSD/apps/heascale/lib"
-    "/mnt/SSD/apps/heascale/run"
-    "/mnt/SSD/apps/immich/valkey"
-    "/mnt/SSD/apps/jackett/config"
-    "/mnt/SSD/apps/jackett/downloads"
-    "/mnt/SSD/apps/jellyfin/cache"
-    "/mnt/SSD/apps/jellyfin/config"
-    "/mnt/SSD/apps/laurea"
-    "/mnt/SSD/apps/lunamultiplayer"
-    "/mnt/SSD/apps/mircrewrr"
-    "/mnt/SSD/apps/opencloud/apps"
-    "/mnt/SSD/apps/opencloud/config"
-    "/mnt/SSD/apps/outline/data"
-    "/mnt/SSD/apps/outline/valkey"
-    "/mnt/SSD/apps/postgresql/18"
-    "/mnt/SSD/apps/qbittorrent"
-    "/mnt/SSD/apps/quote-bot"
-    "/mnt/SSD/apps/radarr"
-    "/mnt/SSD/apps/radicale"
-    "/mnt/SSD/apps/searxng/cache"
-    "/mnt/SSD/apps/seerr"
-    "/mnt/SSD/apps/sonarr"
-    "/mnt/SSD/apps/syncthing"
-    "/mnt/SSD/apps/t3code/home"
-    "/mnt/SSD/apps/t3code/tmp"
-    "/mnt/SSD/apps/tsidp/lib"
-  ];
+  # The existing volumes have been migrated. No paths bypass enforcement.
+  pending = [ ];
 }

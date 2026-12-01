@@ -68,7 +68,9 @@ assert lib.assertMsg (failedAssertions == [ ]) (
   lib.concatMapStringsSep "\n" (a: a.message) failedAssertions
 );
 assert volumePlan."/mnt/SSD/apps/t3code/nix-root".isCache;
-assert volumePlan."/mnt/SSD/apps/t3code/nix-root".enforce;
+assert lib.assertMsg (lib.all (volume: volume.enforce) (
+  lib.attrValues volumePlan
+)) "All serverone managed volumes must enforce their dataset after migration";
 assert lib.elem "/mnt/SSD/apps/t3code/nix-root" (guardedMounts "nerdctl-t3code");
 assert volumePlan."/mnt/SSD/apps/t3code/nix-root".dataset == "ssd_pool/apps/t3code-nix-root";
 assert !volumePlan."/mnt/SSD/apps/bind9/cache".isCache;
@@ -102,10 +104,8 @@ assert lib.all
     in
     lib.elem "zfs-mount.service" unit.after
     && lib.hasInfix "enforce ssd_pool/apps true" unit.preStart
-    && (
-      lib.hasInfix "enforce ssd_pool/apps/t3code-nix-root false" unit.preStart
-      == volumePlan."/mnt/SSD/apps/t3code/nix-root".enforce
-    )
+    && lib.hasInfix "enforce ssd_pool/apps/t3code-nix-root false" unit.preStart
+    && lib.hasInfix "enforce hdd_pool/apps/immich-upload true" unit.preStart
     && lib.hasInfix "com.sun:auto-snapshot:${interval}" unit.preStart
   )
   [
