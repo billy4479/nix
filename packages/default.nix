@@ -18,6 +18,7 @@ rec {
   libvpl-tools = callPackage ./libvpl-tools { };
   derper = callPackage ./derper { };
   tsidp = callPackage ./tsidp { };
+  url-shortener = callPackage ./url-shortener { };
   lunamultiplayer-server = callPackage ./lunamultiplayer-server { };
   searxng-cli = callPackage ./searxng-cli { };
   fritz-rebind-sync = callPackage ./fritz-rebind-sync { };

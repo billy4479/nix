@@ -44,6 +44,7 @@
     ./outline.nix
     ./outline-valkey.nix
     ./tsidp.nix
+    ./url-shortener.nix
 
     ./grafana
     ./headscale

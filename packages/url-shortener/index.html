@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Short links</title>
+  <style>
+    :root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; }
+    body { margin: 0; background: Canvas; color: CanvasText; }
+    main { max-width: 40rem; margin: auto; padding: 1.25rem; }
+    header, .actions, .link-title { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+    header, .link-title { justify-content: space-between; }
+    h1 { margin: 0; font-size: 1.6rem; }
+    h2 { margin: 1.5rem 0 .75rem; font-size: 1.2rem; }
+    article { border: 1px solid GrayText; border-radius: .65rem; margin-bottom: .75rem; padding: .9rem; }
+    label { display: block; font-weight: 600; }
+    input { box-sizing: border-box; width: 100%; margin: .35rem 0 .6rem; }
+    input, button, .button { font: inherit; border: 1px solid GrayText; border-radius: .4rem; padding: .5rem .75rem; }
+    button, .button { cursor: pointer; }
+    .primary { color: white; background: #2456aa; border-color: #2456aa; text-decoration: none; }
+    .short { font-weight: 600; overflow-wrap: anywhere; }
+    .metric { white-space: nowrap; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Short links</h1>
+    {{if .SignedIn}}
+    <form method="post" action="/logout"><button>Sign out</button></form>
+    {{end}}
+  </header>
+  {{if .SignedIn}}
+  <h2>Create a link</h2>
+  <form method="post" action="/links">
+    <label for="destination">Destination URL</label>
+    <input id="destination" name="target" type="url" placeholder="https://example.com/long-link" required maxlength="4096">
+    <button class="primary">Shorten</button>
+  </form>
+  <h2>Your links</h2>
+  {{range .Links}}
+  <article>
+    <div class="link-title">
+      <a class="short" href="/{{.Slug}}">{{$.Origin}}/{{.Slug}}</a>
+      <span class="metric">{{.Clicks}} {{if eq .Clicks 1}}click{{else}}clicks{{end}}</span>
+    </div>
+    <form method="post" action="/links/{{.Slug}}">
+      <label for="target-{{.Slug}}">Destination</label>
+      <input id="target-{{.Slug}}" name="target" type="url" value="{{.Target}}" required maxlength="4096">
+      <div class="actions">
+        <button>Save</button>
+        <button name="action" value="delete" formnovalidate>Delete</button>
+      </div>
+    </form>
+  </article>
+  {{else}}
+  <p>No links yet. Create one above to get started.</p>
+  {{end}}
+  {{else}}
+  <p>Anyone can open a short link. Connect to the tailnet and sign in to create links and see how many times they were opened.</p>
+  <a class="button primary" href="/login">Sign in with the tailnet</a>
+  {{end}}
+</main>
+</body>
+</html>

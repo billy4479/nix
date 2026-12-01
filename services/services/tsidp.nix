@@ -78,6 +78,7 @@ in
         "opencloud"
         "outline"
         "radicale"
+        "url-shortener"
       ];
       # The service name is tsidp, but relying parties know it as idp.
       domain = "idp.${domain}";
