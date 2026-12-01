@@ -2,7 +2,8 @@
 
 Persistent container volumes get one dataset per host path on `serverone`.
 In the volume definition, `isCache = true` marks rebuildable data that must
-not be automatically snapshotted. The same flag works on `privateNixStore`.
+not be automatically snapshotted. A `privateNixStore` is treated as a cache
+by default. Set `privateNixStore.isCache = false` to snapshot it.
 `sharedDataset = "torrent"` references a dataset declared once in
 [`snapshot-policy.nix`](../system/hosts/serverone/snapshot-policy.nix). Shared
 volumes inherit the named dataset's policy; they cannot set `isCache`.

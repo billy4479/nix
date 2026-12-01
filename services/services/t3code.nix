@@ -179,7 +179,6 @@ in
       privateNixStore = {
         enable = true;
         hostPath = "${baseDir}/nix-root";
-        isCache = true;
         seedPackages = [
           runtime
           files

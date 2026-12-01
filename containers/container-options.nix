@@ -184,8 +184,8 @@ lib.types.submodule (
             };
             isCache = lib.mkOption {
               type = lib.types.bool;
-              default = false;
-              description = "Whether this private Nix root can be rebuilt and excluded from snapshots and backups.";
+              default = true;
+              description = "Whether this private Nix root can be rebuilt and excluded from snapshots and backups. Set to false to treat it as persistent data.";
             };
             seedPackages = lib.mkOption {
               type = lib.types.listOf lib.types.package;
