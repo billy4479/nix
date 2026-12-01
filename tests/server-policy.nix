@@ -68,14 +68,12 @@ assert lib.assertMsg (failedAssertions == [ ]) (
   lib.concatMapStringsSep "\n" (a: a.message) failedAssertions
 );
 assert volumePlan."/mnt/SSD/apps/t3code/nix-root".isCache;
-assert lib.assertMsg (lib.all (volume: volume.enforce) (
-  lib.attrValues volumePlan
-)) "All serverone managed volumes must enforce their dataset after migration";
+assert lib.elem "/mnt/HDD/apps/immich/upload" (guardedMounts "nerdctl-immich-server");
+assert lib.elem "/mnt/SSD/apps/postgresql/18" (guardedMounts "postgresql-init");
 assert lib.elem "/mnt/SSD/apps/t3code/nix-root" (guardedMounts "nerdctl-t3code");
 assert volumePlan."/mnt/SSD/apps/t3code/nix-root".dataset == "ssd_pool/apps/t3code-nix-root";
 assert !volumePlan."/mnt/SSD/apps/bind9/cache".isCache;
 assert volumePlan."/mnt/SSD/apps/workspaces".dataset == "ssd_pool/apps/workspaces";
-assert volumePlan."/mnt/SSD/apps/workspaces".enforce;
 assert lib.all (name: lib.elem "/mnt/SSD/apps/workspaces" (guardedMounts "nerdctl-${name}")) [
   "t3code"
   "syncthing"
@@ -94,7 +92,7 @@ assert lib.all
     "qbittorrent"
     "jellyfin"
   ];
-assert volumePlan."/mnt/HDD/torrent".enforce;
+assert volumePlan."/mnt/HDD/torrent".dataset == "hdd_pool/torrent";
 assert !(serverone.systemd.services ? agent-config-migration);
 assert lib.all
   (

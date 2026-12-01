@@ -1,10 +1,6 @@
 { lib, containers }:
 let
-  inherit (import ./snapshot-policy.nix)
-    mounts
-    shared
-    pending
-    ;
+  inherit (import ./snapshot-policy.nix) mounts shared;
   under = root: path: path == root || lib.hasPrefix (if root == "/" then root else "${root}/") path;
   parentFor =
     path:
@@ -78,11 +74,9 @@ let
   ) volumes;
   entries = lib.concatMap (vs: map (r: r.spec) vs) (lib.attrValues refs);
   unique = lib.unique entries;
-  active = spec: !lib.elem spec.path pending;
 in
 {
   inherit
-    active
     mounts
     refs
     unique
@@ -109,10 +103,6 @@ in
       ) volumes
     )
     ++ [
-      {
-        assertion = lib.all (p: lib.any (s: s.path == p && !s.existing) unique) pending;
-        message = "serverone volume rollout contains a stale pending path.";
-      }
       {
         assertion = lib.all (
           a:

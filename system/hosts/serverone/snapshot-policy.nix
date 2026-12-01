@@ -53,7 +53,4 @@
       dataset = "ssd_pool/agent-config";
     };
   };
-
-  # The existing volumes have been migrated. No paths bypass enforcement.
-  pending = [ ];
 }

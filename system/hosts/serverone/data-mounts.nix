@@ -10,7 +10,6 @@ let
     containers = config.nerdctl-containers;
   };
   inherit (layout)
-    active
     mounts
     refs
     unique
@@ -39,26 +38,24 @@ let
     provisionMissing:
     { spec, hostPath }:
     exact spec.parent mounts.${spec.parent}
-    + lib.optionalString (active spec) (
-      lib.optionalString (provisionMissing && !spec.existing) ''
-        ${lib.getExe provision} ${
-          args [
-            spec.path
-            spec.dataset
-            mounts.${spec.parent}
-            (lib.boolToString (!spec.isCache))
-          ]
-        }
-      ''
-      + exact spec.path spec.dataset
-      + lib.optionalString (hostPath != spec.path) ''
-        if [ -e ${lib.escapeShellArg hostPath} ] && \
-          [ "$(${findmnt} -nro SOURCE --target ${lib.escapeShellArg hostPath})" != ${lib.escapeShellArg spec.dataset} ]; then
-          echo ${lib.escapeShellArg "${hostPath} must be on ${spec.dataset}"} >&2
-          exit 1
-        fi
-      ''
-    );
+    + lib.optionalString (provisionMissing && !spec.existing) ''
+      ${lib.getExe provision} ${
+        args [
+          spec.path
+          spec.dataset
+          mounts.${spec.parent}
+          (lib.boolToString (!spec.isCache))
+        ]
+      }
+    ''
+    + exact spec.path spec.dataset
+    + lib.optionalString (hostPath != spec.path) ''
+      if [ -e ${lib.escapeShellArg hostPath} ] && \
+        [ "$(${findmnt} -nro SOURCE --target ${lib.escapeShellArg hostPath})" != ${lib.escapeShellArg spec.dataset} ]; then
+        echo ${lib.escapeShellArg "${hostPath} must be on ${spec.dataset}"} >&2
+        exit 1
+      fi
+    '';
   require =
     provisionMissing: rs:
     lib.mkIf (rs != [ ]) {
@@ -66,7 +63,10 @@ let
       unitConfig.RequiresMountsFor = lib.unique (
         lib.concatMap (
           { spec, ... }:
-          [ spec.parent ] ++ lib.optional (active spec) spec.path
+          [
+            spec.parent
+            spec.path
+          ]
         ) rs
       );
       preStart = lib.mkBefore (lib.concatMapStrings (guard provisionMissing) rs);
@@ -80,12 +80,12 @@ in
   options.polpetta.volumeDatasetPlan = lib.mkOption {
     type = lib.types.attrsOf lib.types.raw;
     readOnly = true;
-    description = "Resolved serverone ZFS volumes and their rollout status.";
+    description = "Resolved serverone ZFS volume layout.";
   };
   config = {
     inherit (layout) assertions;
     system.build.containerDatasetProvision = provision;
-    polpetta.volumeDatasetPlan = lib.mapAttrs (_: spec: spec // { enforce = active spec; }) byPath;
+    polpetta.volumeDatasetPlan = byPath;
     systemd.services =
       lib.mapAttrs' (name: rs: lib.nameValuePair "nerdctl-${name}" (require true rs)) refs
       // {

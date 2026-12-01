@@ -1,4 +1,8 @@
-# serverone: migrate the remaining container volumes in one window
+# serverone: historical container volume cutover
+
+This records the completed migration from the old layout. The `pending` list
+and `enforce` field below existed only during rollout. For current volume
+configuration, see [serverone snapshot policy](SERVERONE_SNAPSHOTS.md).
 
 Use a separate SSH session, not T3 Code. Run the prep steps while services are
 up. The maintenance window starts when you stop the container target. The

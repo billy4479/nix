@@ -6,9 +6,7 @@
 }:
 let
   inherit (import ./snapshot-policy.nix) datasets;
-  activeVolumes = lib.filterAttrs (
-    _: spec: spec.enforce && !spec.existing
-  ) config.polpetta.volumeDatasetPlan;
+  activeVolumes = lib.filterAttrs (_: spec: !spec.existing) config.polpetta.volumeDatasetPlan;
   cacheMounts = lib.filterAttrs (_: spec: spec.isCache) activeVolumes;
   intervals = [
     "frequent"
