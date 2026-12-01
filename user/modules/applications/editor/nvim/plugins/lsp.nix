@@ -40,7 +40,10 @@
           	pylsp = {},
           	r_language_server = {},
           	zls = {},
-          	clangd = {},
+          	clangd = {
+          		-- Offer clang-tidy fix-its through <leader>ca, using the project's .clang-tidy.
+          		cmd = { "${pkgs.clang-tools}/bin/clangd", "--clang-tidy" },
+          	},
           	templ = {},
           	ts_ls = {},
           	tinymist = {},
