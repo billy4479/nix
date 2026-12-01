@@ -33,8 +33,12 @@
   {{if .SignedIn}}
   <h2>Create a link</h2>
   <form method="post" action="/links">
+    {{if .Message}}<p role="alert"><strong>{{.Message}}</strong></p>{{end}}
     <label for="destination">Destination URL</label>
-    <input id="destination" name="target" type="url" placeholder="https://example.com/long-link" required maxlength="4096">
+    <input id="destination" name="target" type="url" value="{{.Target}}" placeholder="https://example.com/long-link" required maxlength="4096">
+    <label for="slug">Custom short path (optional)</label>
+    <small id="slug-help">For example, {{.Origin}}/my-link. Leave blank for a random path.</small>
+    <input id="slug" name="slug" value="{{.Slug}}" placeholder="my-link" pattern="[a-z0-9][a-z0-9\-]{0,39}" title="1 to 40 lowercase letters, digits, or hyphens, starting with a letter or digit" maxlength="40" autocapitalize="none" spellcheck="false" aria-describedby="slug-help">
     <button class="primary">Shorten</button>
   </form>
   <h2>Your links</h2>

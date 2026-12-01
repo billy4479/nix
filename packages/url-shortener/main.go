@@ -22,7 +22,16 @@ import (
 var pageHTML string
 
 var page = template.Must(template.New("index").Parse(pageHTML))
-var slugPattern = regexp.MustCompile(`^[a-f0-9]{12}$`)
+var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
+func reservedSlug(slug string) bool {
+	switch slug {
+	case "healthz", "login", "callback", "logout", "links":
+		return true
+	default:
+		return false
+	}
+}
 
 type app struct {
 	db                                     *sql.DB
@@ -116,8 +125,13 @@ func (a *app) index(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
+	a.dashboard(w, r, owner, http.StatusOK, "", "", "")
+}
+
+func (a *app) dashboard(w http.ResponseWriter, r *http.Request, owner string, status int, target, slug, message string) {
 	var links []link
 	if owner != "" {
+		var err error
 		links, err = a.links(r.Context(), owner)
 		if err != nil {
 			internalError(w, err)
@@ -125,11 +139,13 @@ func (a *app) index(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	if err := page.Execute(w, struct {
-		Origin   string
-		SignedIn bool
-		Links    []link
-	}{a.origin, owner != "", links}); err != nil {
+		Origin                string
+		SignedIn              bool
+		Links                 []link
+		Target, Slug, Message string
+	}{a.origin, owner != "", links, target, slug, message}); err != nil {
 		log.Printf("render: %v", err)
 	}
 }
@@ -183,27 +199,15 @@ func (a *app) changeLink(w http.ResponseWriter, r *http.Request) {
 		result, err = a.db.ExecContext(ctx, `DELETE FROM links WHERE slug = ? AND owner = ?`, slug, owner)
 	} else {
 		target := strings.TrimSpace(r.PostForm.Get("target"))
+		if slug == "" {
+			a.createLink(w, r, owner, target, strings.TrimSpace(r.PostForm.Get("slug")))
+			return
+		}
 		if !targetURL(target) {
 			http.Error(w, "Enter a valid http:// or https:// URL without credentials.", http.StatusBadRequest)
 			return
 		}
-		if slug == "" {
-			for range 3 {
-				result, err = a.db.ExecContext(ctx, `INSERT INTO links (slug, owner, target) VALUES (?, ?, ?) ON CONFLICT(slug) DO NOTHING`, randomHex(6), owner, target)
-				if err != nil {
-					break
-				}
-				if n, _ := result.RowsAffected(); n == 1 {
-					http.Redirect(w, r, "/", http.StatusSeeOther)
-					return
-				}
-			}
-			if err == nil {
-				err = errors.New("could not generate a unique slug")
-			}
-		} else {
-			result, err = a.db.ExecContext(ctx, `UPDATE links SET target = ? WHERE slug = ? AND owner = ?`, target, slug, owner)
-		}
+		result, err = a.db.ExecContext(ctx, `UPDATE links SET target = ? WHERE slug = ? AND owner = ?`, target, slug, owner)
 	}
 	if err != nil {
 		internalError(w, err)
@@ -214,6 +218,37 @@ func (a *app) changeLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (a *app) createLink(w http.ResponseWriter, r *http.Request, owner, target, customSlug string) {
+	if !targetURL(target) {
+		a.dashboard(w, r, owner, http.StatusBadRequest, target, customSlug, "Enter a valid http:// or https:// URL without credentials.")
+		return
+	}
+	if customSlug != "" && (!slugPattern.MatchString(customSlug) || reservedSlug(customSlug)) {
+		a.dashboard(w, r, owner, http.StatusBadRequest, target, customSlug, "Choose an unreserved short path of 1 to 40 lowercase letters, digits, or hyphens, starting with a letter or digit.")
+		return
+	}
+	for range 3 {
+		slug := customSlug
+		if slug == "" {
+			slug = randomHex(6)
+		}
+		result, err := a.db.ExecContext(r.Context(), `INSERT INTO links (slug, owner, target) VALUES (?, ?, ?) ON CONFLICT(slug) DO NOTHING`, slug, owner, target)
+		if err != nil {
+			internalError(w, err)
+			return
+		}
+		if n, _ := result.RowsAffected(); n == 1 {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if customSlug != "" {
+			a.dashboard(w, r, owner, http.StatusConflict, target, customSlug, "That short path is already taken. Try another one.")
+			return
+		}
+	}
+	internalError(w, errors.New("could not generate a unique slug"))
 }
 
 func (a *app) follow(w http.ResponseWriter, r *http.Request) {

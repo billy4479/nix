@@ -77,6 +77,24 @@ func TestLinkLifecycle(t *testing.T) {
 	}
 	request("POST", "/links/"+slug, alice, url.Values{"action": {"delete"}}, a.origin, 303)
 	request("GET", "/"+slug, "", nil, "", 404)
+
+	for _, invalid := range []string{"healthz", "login", "callback", "logout", "links", "two/parts", "Uppercase", "-leading", strings.Repeat("a", 41)} {
+		request("POST", "/links", alice, url.Values{"target": {target}, "slug": {invalid}}, a.origin, 400)
+	}
+	const customSlug = "summer-2026"
+	request("POST", "/links", alice, url.Values{"target": {target}, "slug": {customSlug}}, a.origin, 303)
+	duplicate := request("POST", "/links", bob, url.Values{"target": {updated}, "slug": {customSlug}}, a.origin, 409)
+	if body := duplicate.Body.String(); !strings.Contains(body, "already taken") || !strings.Contains(body, updated) {
+		t.Fatal("duplicate short path should show an error and preserve the destination")
+	}
+	if got := request("GET", "/"+customSlug, "", nil, "", 302).Header().Get("Location"); got != target {
+		t.Fatalf("custom short path location = %s, want %s", got, target)
+	}
+	if body := request("GET", "/", alice, nil, "", 200).Body.String(); !strings.Contains(body, customSlug) || !strings.Contains(body, "1 click") {
+		t.Fatal("dashboard should display the custom short path and its click count")
+	}
+	request("POST", "/links/"+customSlug, alice, url.Values{"action": {"delete"}}, a.origin, 303)
+	request("GET", "/"+customSlug, "", nil, "", 404)
 	request("POST", "/logout", alice, nil, a.origin, 303)
 	request("POST", "/links", alice, form, a.origin, 401)
 }

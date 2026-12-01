@@ -4,6 +4,8 @@
 TLS certificate. Anyone can follow a short link. To create, edit or delete
 links, sign in from the tailnet through tsidp. Links are owned by the OIDC
 `sub` claim, not by email or display name. App sessions last 12 hours.
+When creating a link, choose a custom short path such as `my-link` or leave
+it blank to generate a random one. Custom paths must be unique across users.
 
 ## Before deploying serverone
 
