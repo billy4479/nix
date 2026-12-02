@@ -85,6 +85,15 @@
   derp-certificates = pkgs.callPackage ../services/derp-certificates/test.nix { };
   private-store-threshold = pkgs.callPackage ../containers/private-store-wipe/test.nix { };
   agent-containers = import ../services/pi/test.nix { inherit pkgs; };
+  t3-skills =
+    let
+      python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
+    in
+    pkgs.runCommand "t3-skill-views-test" { } # sh
+      ''
+        ${python}/bin/python3 ${../services/agent-runtime/t3-skills-test.py} ${../services/agent-runtime/t3-skills.py}
+        touch "$out"
+      '';
   agent-browser = import ../tests/agent-browser.nix {
     inherit pkgs;
     flakeInputs = inputs;

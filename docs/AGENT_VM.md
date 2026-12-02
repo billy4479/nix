@@ -1,6 +1,6 @@
 # Shared agent development VM
 
-`agent-vm` is a standalone CLI and broker, not a Pi extension. The T3 Code container gets the CLI, the [agent-vm skill](../.agents/skills/agent-vm/SKILL.md), and a restricted Unix socket. It does not get the libvirt socket or host sudo. Host-side administrators can also use the CLI as root. No TCP control listener is exposed.
+`agent-vm` is a standalone CLI and broker, not a Pi extension. The T3 Code container gets the CLI, the shared skill at `/agent-config/skills/agent-vm/SKILL.md`, and a restricted Unix socket. It does not get the libvirt socket or host sudo. Host-side administrators can also use the CLI as root. No TCP control listener is exposed.
 
 `serverone` hosts one transient libvirt domain. Its minimal NixOS image has 2 vCPUs, 3 GiB RAM, and a 32 GiB virtual disk. The storage service provisions `ssd_pool/agent-vm` with a 36 GiB quota on first use. Every new group of holders starts with a fresh copy of the image and new guest SSH keys. The broker requires the dedicated dataset to be mounted before touching the disk. The guest has public IPv4 egress only through the LAN uplink; it has no inbound LAN route, private network access, IPv6 egress, host mounts, or fleet credentials. Services already exposed to the public internet remain reachable as public services. This does not change the agents' separate, existing host SSH permissions.
 

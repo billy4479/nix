@@ -17,6 +17,11 @@ let
   extensions = import ../pi/extensions { inherit pkgs; };
   development = import ../agent-runtime/development.nix { inherit pkgs flakeInputs; };
   direnv = import ../pi/direnv.nix { inherit pkgs; };
+  skills = import ../agent-runtime/t3-skills.nix {
+    inherit pkgs home;
+    machine = "serverone";
+    shared = "/agent-config";
+  };
   agentUpWeb = config.polpetta.services.agent-up.web;
   agentUpBackend = "http://10.0.1.${toString config.polpetta.services.agent-up.container.id}:${toString agentUpWeb.port}";
   agentUp =
@@ -38,24 +43,25 @@ let
         test -d /agent-config/skills
         mkdir -p /tmp/opencode
         ${pkgs.python3}/bin/python3 ${../pi/setup.py} --home "$HOME" --extensions ${extensions}
+        ${skills.publisher}
+        ${skills.publisher} --watch &
+        children=("$!")
         ${lib.optionalString preview.enable ''
-          # Supervise the relay alongside T3. A container restart clears all leases.
           /bin/agent-preview serve --hostname ${lib.escapeShellArg preview.hostname} \
             --listen-address ${preview.address} --max-leases ${toString preview.maxLeases} &
-          relay=$!
-          /bin/t3 "$@" &
-          t3=$!
-          cleanup() {
-            kill "$relay" "$t3" 2>/dev/null || true
-            wait "$relay" "$t3" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-          trap 'exit 143' TERM
-          trap 'exit 130' INT
-          wait -n "$relay" "$t3" || exit "$?"
-          exit 1
+          children+=("$!")
         ''}
-        exec /bin/t3 "$@"
+        /bin/t3 "$@" &
+        children+=("$!")
+        cleanup() {
+          kill "''${children[@]}" 2>/dev/null || true
+          wait "''${children[@]}" 2>/dev/null || true
+        }
+        trap cleanup EXIT
+        trap 'exit 143' TERM
+        trap 'exit 130' INT
+        wait -n "''${children[@]}" || exit "$?"
+        exit 1
       '';
   runtime = pkgs.buildEnv {
     name = "t3code-container-runtime";
@@ -72,11 +78,10 @@ let
         nh
         git
         t3code
-        pi-coding-agent
-        # pi-free-provider's Zen transport starts a local Bun relay.
-        bun
       ])
+      ++ import ../agent-runtime/t3-tools.nix { inherit pkgs; }
       ++ [
+        (lib.hiPrio skills.opencode)
         direnv
         (lib.hiPrio agentUp)
         (pkgs.callPackage ../../packages/agent-vm { })
@@ -258,16 +263,6 @@ in
           customPermissionScript = ":";
         }
         {
-          hostPath = "${../../.agents/skills/agent-vm}";
-          containerPath = "${home}/.agents/skills/agent-vm";
-          readOnly = true;
-        }
-        {
-          hostPath = development.agentBrowserSkill;
-          containerPath = "${home}/.agents/skills/agent-browser";
-          readOnly = true;
-        }
-        {
           hostPath = "${sshConfig}";
           containerPath = "${home}/.ssh/config";
           readOnly = true;
@@ -277,12 +272,7 @@ in
           containerPath = "${home}/.ssh/id_ed25519";
           readOnly = true;
         }
-      ]
-      ++ lib.optional preview.enable {
-        hostPath = "${../../.agents/skills/agent-preview}";
-        containerPath = "${home}/.agents/skills/agent-preview";
-        readOnly = true;
-      };
+      ];
     };
     web = {
       port = 3000;

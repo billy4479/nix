@@ -1,4 +1,4 @@
-# T3 Code with Pi
+# T3 Code on serverone
 
 T3 Code runs at `https://t3code.internal.polpetta.online`, accessible only
 through the tailnet. Container ID 27 (`10.0.1.27:3000`) uses UID 5021/GID 5000,
@@ -6,10 +6,11 @@ shared with workspace Syncthing. OpenChamber has been retired; its service,
 package, web endpoint and daily GC timer are no longer configured. Existing
 on-disk data is not deleted.
 
-T3 comes from `packages/t3code` in this repository, Pi from nixpkgs. Pi is the only
-installed harness in the new container. Initial chat and auxiliary generation
-selections use Pi's default model, with **Full access** tool permissions.
-These are seeded defaults, not choices reset on every restart.
+T3 comes from `packages/t3code`. The container ships Pi, Claude Code, Codex,
+OpenCode, and Antigravity from the pinned Nix package set. Initial chat and
+auxiliary generation selections use Pi's default model, with **Full access** tool
+permissions. Existing provider settings are not reset. See [the fleet guide](T3CODE_FLEET.md)
+for the other providers, desktop installation, and skill allowlists.
 
 ## Deployment and first login
 
@@ -57,7 +58,7 @@ the chosen Pi provider's actual callback requirements before adding any mapping.
 - `/mnt/SSD/apps/t3code/nix-root/nix` mounts at `/nix` as its private store.
 - `/mnt/SSD/apps/workspaces` mounts at `/workspace` in T3 Code. Syncthing
   retains the same in-container folder paths.
-- `/mnt/SSD/agent-config` mounts read-write at `/agent-config` in T3 Code. It contains only `AGENTS.md`, `skills/` and future repo metadata.
+- `/mnt/SSD/agent-config` mounts read-write at `/agent-config` in T3 Code. It contains `AGENTS.md`, `skills/` and shared direnv configuration.
   Syncthing mounts the same directory at `/var/syncthing/Sync/agent-config`,
   with the same UID and without recursively changing its permissions.
 
@@ -70,8 +71,8 @@ remain shared with Syncthing.
 Chromium with fonts/container-compatible flags, nvim-fmt, Nix, nix-direnv,
 Git/GitHub CLI, SSH and the existing agent utilities are available. Language
 formatters still come from project devShells. `agent-browser` is installed as a
-CLI only, with its version-matched discovery skill mounted read-only at
-`~/.agents/skills/agent-browser`. Its wrapper selects the same Nix Chromium,
+CLI, and its version-matched skill is published alongside the filtered skills.
+Its wrapper selects the same Nix Chromium,
 with standard Fontconfig aliases, DejaVu and Liberation fonts, Noto script and
 CJK fallbacks, color emoji, `--no-sandbox` and `--disable-dev-shm-usage`.
 No MCP server, npm install, browser download or `install --with-deps` is needed.
@@ -89,30 +90,24 @@ to upgrade.
 
 ## Shared instructions and skills
 
-Pi and OpenCode consume `/agent-config/AGENTS.md` and `/agent-config/skills`
-through their compatibility links. The retired OpenChamber home is no longer
-needed to start T3 Code or Syncthing.
+Pi reads `/agent-config/AGENTS.md` as its user instructions. All five providers
+get separate views of `/agent-config/skills` based on `harness` and `machine`
+frontmatter. The library is not itself a discovery root.
 
 The host directory has UID 5021/containers ownership and an inherited admin
 ACL. Host edits and edits through T3 Code affect the same source.
 Directory mounts keep atomic editor/future Syncthing replacements visible.
 Send `/t3-reload` in an idle Pi thread to refresh resources.
 
-The directory is available to Syncthing as `~/Sync/agent-config`. Add/share
-that folder through Syncthing's UI when ready; the mount does not configure
-synchronization or initialize a Git repository. Never sync `.pi`, `.t3`,
-credentials, sessions or migration backups with
-agent-config. Coordinate simultaneous edits and resolve sync conflicts before
-loading changed skills.
+The directory is available to the Syncthing container at `/var/syncthing/Sync/agent-config`.
+The mount does not configure synchronization. Never sync provider state,
+credentials, sessions, generated views, or migration backups with `agent-config`.
 
 ## Declarative extensions and direnv
 
-If the T3 home retains `.agents/skills` from an older trial, startup moves
-overlapping skill copies to `.local/state/pi/legacy-skills/` and replaces
-them with aliases to the shared skills. Pi deduplicates identical real paths,
-so its automatic discovery no longer conflicts with the explicit shared
-resource list. Original contents and unique user skills are preserved.
-After deploying this fix, reopen existing Pi threads or use `/t3-reload`.
+Startup removes old generated `~/.agents/skills` aliases into `/agent-config/skills`
+and the direct shared path in Pi's settings. Unrelated paths and existing backups
+are preserved. After deploying, use `/t3-reload` or reopen existing Pi threads.
 
 `services/pi/extensions/default.nix` pins reviewed sources/hashes. Local store
 paths load without npm/Git downloads at startup. `setup.py` reconciles only

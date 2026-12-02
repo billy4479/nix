@@ -3,11 +3,10 @@
   domain,
   config,
   lib,
-  flakeInputs,
   ...
 }:
 let
-  artifacts = import ./artifacts.nix { inherit pkgs flakeInputs domain; };
+  artifacts = import ./artifacts.nix { inherit pkgs domain; };
   opencodeWrapped = artifacts.package;
 in
 {
@@ -36,10 +35,6 @@ in
   home.file = {
     "${config.xdg.configHome}/opencode" = {
       source = artifacts.config;
-      recursive = true;
-    };
-    "${config.home.homeDirectory}/.agents/skills" = {
-      source = artifacts.skills;
       recursive = true;
     };
   };

@@ -18,6 +18,7 @@
     ./terminals/kitty.nix
     ./terminals/konsole
     ./terminals/wezterm.nix
+    ./t3code.nix
     ./tmux.nix
     ./zathura.nix
     ./keepassxc.nix

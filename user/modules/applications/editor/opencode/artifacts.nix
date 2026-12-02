@@ -1,7 +1,6 @@
 {
   pkgs,
   domain,
-  flakeInputs,
 }:
 let
   package = pkgs.symlinkJoin {
@@ -31,39 +30,8 @@ let
       '';
   };
 
-  svelte-ai-tools = pkgs.fetchFromGitHub {
-    repo = "ai-tools";
-    owner = "sveltejs";
-    rev = "svelte-core-bestpractices-v2026.03.12-173239";
-    hash = "sha256-VGwI5PEAGpzlSYhx8TFIjbj+EWvfQv7wXFOj9OHVDOs=";
-  };
-
-  marimo-pair = pkgs.fetchFromGitHub {
-    repo = "marimo-pair";
-    owner = "marimo-team";
-    rev = "v0.0.15";
-    hash = "sha256-04mTX78dmVhyNY3li/tA9Ex/FAmK41E352OOCliPrPA=";
-  };
-
-  skills = pkgs.symlinkJoin {
-    name = "agents-skills";
-    paths = [
-      ./skills
-      "${svelte-ai-tools}/tools/skills"
-      "${marimo-pair}/skills"
-      "${flakeInputs.read-nix-docs}/skills"
-      "${flakeInputs.agent-up}/skills"
-    ];
-
-    postBuild = # sh
-      ''
-        rm "$out/use-byparr/SKILL.md"
-        cp ${pkgs.replaceVars ./skills/use-byparr/SKILL.md { inherit domain; }} "$out/use-byparr/SKILL.md"
-        rm -rf "$out/retro-marimo-pair"
-      '';
-  };
 in
 {
-  inherit package skills;
+  inherit package;
   config = ./config;
 }
