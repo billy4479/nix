@@ -17,8 +17,9 @@ those secrets are unavailable to pull requests from forks.
 ## Packaging
 
 Check Nixpkgs before adding a package and follow its manual for the relevant
-build system. Nixpkgs already provides `opencode`, `t3code`, `tsidp`, and
-`tailscale.derper`; the local packages retain their own versions and customizations.
+build system. OpenCode comes directly from Nixpkgs. Nixpkgs also provides
+`t3code`, `tsidp`, and `tailscale.derper`, but the local packages retain their
+own versions and customizations.
 
 Prefer standard build helpers and phases, preserve phase hooks, and annotate
 embedded scripts with their language. Use `stdenvNoCC` when no compiler is needed,
