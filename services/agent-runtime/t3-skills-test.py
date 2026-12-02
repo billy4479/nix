@@ -39,8 +39,23 @@ with tempfile.TemporaryDirectory() as tmp:
         assert any(str(duplicate) in error for error in errors)
         return roots
 
+    instructions = shared / "AGENTS.md"
+    instruction_links = []
     for machine in publisher["MACHINES"]:
         roots = publish(machine)
+        home = base / machine
+        profile = home / ".t3/profiles"
+        server = machine == "serverone"
+        paths = [
+            (home / ".pi/agent" if server else profile / "pi") / "AGENTS.md",
+            (home / ".claude" if server else profile / "claude") / "CLAUDE.md",
+            (home / ".codex" if server else profile / "codex") / "AGENTS.md",
+            profile / "opencode/config/opencode/AGENTS.md",
+            (home if server else profile / "antigravity") / ".gemini/GEMINI.md",
+        ]
+        for path in paths:
+            assert path.is_symlink() and path.readlink() == instructions
+        instruction_links.extend(paths)
         for harness, root in roots.items():
             expected = {"universal"}
             if machine == "serverone":
@@ -51,6 +66,20 @@ with tempfile.TemporaryDirectory() as tmp:
             assert {entry.name for entry in root.iterdir()} == expected
 
     roots = publish("computerone")
+    instructions.write_text("Shared instructions\n")
+    replacement = shared / "replacement"
+    replacement.write_text("Updated instructions\n")
+    replacement.replace(instructions)
+    for path in instruction_links:
+        assert path.read_text() == "Updated instructions\n"
+    conflict = roots["claude-code"].parent / "CLAUDE.md"
+    conflict.unlink()
+    conflict.write_text("Local instructions\n")
+    errors = publisher["publish_instructions"](roots, instructions)
+    assert len(errors) == 1 and str(conflict) in next(iter(errors))
+    assert conflict.read_text() == "Local instructions\n"
+    conflict.unlink()
+
     local = roots["codex"] / "unmanaged"
     local.mkdir()
     stamp = (roots["pi"] / "universal").lstat().st_mtime_ns

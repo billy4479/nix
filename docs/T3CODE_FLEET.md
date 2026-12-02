@@ -33,6 +33,15 @@ variable to the absolute path of `~/.t3/profiles/antigravity` to keep T3's profi
 and skill discovery separate from the standalone CLI. Desktop profiles should
 not point to standalone configuration directories.
 
+## Shared instructions
+
+Edit `/agent-config/AGENTS.md` on serverone or `~/agent-config/AGENTS.md` on a
+synced desktop. The T3 publisher links that one file into the managed profiles:
+`AGENTS.md` for Pi, Codex, and OpenCode, `CLAUDE.md` for Claude Code, and
+`GEMINI.md` for Antigravity. This is independent of skill allowlists. Existing
+local instruction files are preserved and reported as conflicts. Custom
+provider profile paths are not managed. Reopen sessions to pick up changes.
+
 ## Skills
 
 Edit the shared library at `/agent-config/skills` on serverone or

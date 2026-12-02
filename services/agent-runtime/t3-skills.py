@@ -1,4 +1,4 @@
-"""Publish the shared skill library to the five native T3 discovery roots."""
+"""Publish shared instructions and skills to the five native T3 profiles."""
 
 import argparse
 import fcntl
@@ -77,6 +77,24 @@ def cleanup_legacy(home, library):
                 entry.unlink()
 
 
+def publish_instructions(views, source):
+    errors = set()
+    for harness, root in views.items():
+        if harness == "antigravity":
+            destination = root.parent.parent / "GEMINI.md"
+        else:
+            name = "CLAUDE.md" if harness == "claude-code" else "AGENTS.md"
+            destination = root.parent / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            # Keep the link even if Syncthing has not delivered the file yet.
+            destination.symlink_to(source)
+        except FileExistsError:
+            if not destination.is_symlink() or link_path(destination) != source:
+                errors.add(f"{destination}: keeping existing unmanaged instructions")
+    return errors
+
+
 def reconcile(home, profile, shared, browser, machine):
     library = shared / "skills"
     # A stable intermediary identifies our links, even after a source disappears
@@ -84,7 +102,8 @@ def reconcile(home, profile, shared, browser, machine):
     staged = profile / "skill-sources"
     staged.mkdir(parents=True, exist_ok=True)
     desired = {harness: {} for harness in HARNESSES}
-    errors = set()
+    views = roots(home, profile, machine)
+    errors = publish_instructions(views, shared / "AGENTS.md")
     if browser:
         for harness in targets(browser, machine):
             desired[harness]["agent-browser"] = browser
@@ -114,7 +133,7 @@ def reconcile(home, profile, shared, browser, machine):
         temporary.symlink_to(source, target_is_directory=True)
         temporary.replace(entry)
 
-    for harness, root in roots(home, profile, machine).items():
+    for harness, root in views.items():
         root.mkdir(parents=True, exist_ok=True)
         for entry in root.iterdir():
             if entry.is_symlink() and link_path(entry) == staged / entry.name:

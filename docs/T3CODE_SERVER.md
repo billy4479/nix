@@ -90,9 +90,10 @@ to upgrade.
 
 ## Shared instructions and skills
 
-Pi reads `/agent-config/AGENTS.md` as its user instructions. All five providers
-get separate views of `/agent-config/skills` based on `harness` and `machine`
-frontmatter. The library is not itself a discovery root.
+The T3 publisher links `/agent-config/AGENTS.md` into all five provider profiles
+as their global instructions. See the [fleet guide](T3CODE_FLEET.md) for the
+profile filenames. Skills get separate views based on `harness` and `machine`
+frontmatter. The skill library is not itself a discovery root.
 
 The host directory has UID 5021/containers ownership and an inherited admin
 ACL. Host edits and edits through T3 Code affect the same source.

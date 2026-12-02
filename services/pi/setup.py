@@ -23,15 +23,6 @@ def read_json(path):
 def setup(home, extensions, shared=Path("/agent-config"), desktop=False):
     agent = home / (".t3/profiles/pi" if desktop else ".pi/agent")
     agent.mkdir(parents=True, exist_ok=True)
-    instructions = agent / "AGENTS.md"
-    target = str(shared / "AGENTS.md")
-    if instructions.is_symlink():
-        if os.readlink(instructions) != target:
-            raise ValueError(f"Unexpected instructions symlink: {instructions}")
-    elif instructions.exists():
-        raise ValueError(f"Refusing to overwrite existing instructions: {instructions}")
-    else:
-        instructions.symlink_to(target)
     settings_file = agent / "settings.json"
     settings = read_json(settings_file)
     owned_file = agent / ".nix-resources.json"
