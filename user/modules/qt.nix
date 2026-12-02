@@ -68,6 +68,11 @@ in
         };
       in
       {
+        # Kirigami reads KDE color groups separately from the Qt widget palette.
+        kdeglobals = import ./kde-colors.nix {
+          inherit lib;
+          inherit (config.catppuccin) sources flavor accent;
+        };
         "qt5ct/qt5ct.conf" = conf;
         "qt6ct/qt6ct.conf" = conf;
       };
