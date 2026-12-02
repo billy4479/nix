@@ -29,6 +29,11 @@
     discord
     kdePackages.kate
     kdePackages.ark
+    # Merkuro needs Akonadi for calendar data. Both have to be in the
+    # profile so their D-Bus service and agent files are discoverable.
+    kdePackages.merkuro
+    kdePackages.akonadi
+    kdePackages.kdepim-runtime
     qalculate-gtk
     calix
     gimp3
