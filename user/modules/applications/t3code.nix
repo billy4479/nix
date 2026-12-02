@@ -27,32 +27,63 @@ let
     nix
     openssh
   ];
-  path = lib.makeBinPath ([ skills.opencode ] ++ tools ++ portable ++ desktopTools);
-  piDir = lib.escapeShellArg "${skills.profile}/pi";
-  claudeDir = lib.escapeShellArg "${skills.profile}/claude";
-  codexDir = lib.escapeShellArg "${skills.profile}/codex";
+  path = lib.makeBinPath (
+    [
+      skills.opencode
+      config.programs.direnv.package
+    ]
+    ++ tools
+    ++ portable
+    ++ desktopTools
+  );
+  wrapperArgs = lib.escapeShellArgs [
+    "--run"
+    "${skills.publisher} || exit $?"
+    "--run"
+    "${pkgs.python3}/bin/python3 ${../../../services/pi/setup.py} --desktop --home ${lib.escapeShellArg home} --shared ${lib.escapeShellArg shared} --extensions ${extensions} || exit $?"
+    "--prefix"
+    "PATH"
+    ":"
+    path
+    "--set"
+    "PI_CODING_AGENT_DIR"
+    "${skills.profile}/pi"
+    "--set"
+    "CLAUDE_CONFIG_DIR"
+    "${skills.profile}/claude"
+    "--set"
+    "CODEX_HOME"
+    "${skills.profile}/codex"
+    "--set"
+    "AGENT_BROWSER_EXECUTABLE_PATH"
+    (lib.getExe pkgs.chromium)
+    "--set"
+    "AGENTUP_URL"
+    "https://agent-up.internal.${domain}"
+    "--set"
+    "SEARXNG_BASE_URL"
+    "https://searxng.internal.${domain}"
+    "--set"
+    "SEARXNG_SAFE_SEARCH"
+    "0"
+  ];
   desktop = pkgs.symlinkJoin {
     name = "t3code-desktop-local";
     paths = [ pkgs.t3code-desktop ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
     postBuild = # sh
       ''
-        wrapProgram "$out/bin/t3code-desktop" \
-          --run ${lib.escapeShellArg "${skills.publisher} || exit $?"} \
-          --run ${lib.escapeShellArg "${pkgs.python3}/bin/python3 ${../../../services/pi/setup.py} --desktop --home ${lib.escapeShellArg home} --shared ${lib.escapeShellArg shared} --extensions ${extensions} || exit $?"} \
-          --prefix PATH : ${path} \
-          --set PI_CODING_AGENT_DIR ${piDir} \
-          --set CLAUDE_CONFIG_DIR ${claudeDir} \
-          --set CODEX_HOME ${codexDir} \
-          --set AGENT_BROWSER_EXECUTABLE_PATH ${lib.getExe pkgs.chromium} \
-          --set AGENTUP_URL "https://agent-up.internal.${domain}" \
-          --set SEARXNG_BASE_URL "https://searxng.internal.${domain}" \
-          --set SEARXNG_SAFE_SEARCH 0
+        wrapProgram "$out/bin/t3code-desktop" ${wrapperArgs}
       '';
   };
 in
 {
   home.packages = [ desktop ];
+  programs.direnv.package = import ../../../services/pi/direnv.nix {
+    inherit pkgs;
+    roots = [ "${home}/.t3/worktrees" ];
+    preserveManualConfig = true;
+  };
   # Stable paths for T3's per-provider Binary path settings. The login shell's
   # PATH can otherwise take precedence over the desktop launcher environment.
   home.file.".local/libexec/t3code-providers".source = "${

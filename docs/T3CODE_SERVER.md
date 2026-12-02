@@ -58,7 +58,7 @@ the chosen Pi provider's actual callback requirements before adding any mapping.
 - `/mnt/SSD/apps/t3code/nix-root/nix` mounts at `/nix` as its private store.
 - `/mnt/SSD/apps/workspaces` mounts at `/workspace` in T3 Code. Syncthing
   retains the same in-container folder paths.
-- `/mnt/SSD/agent-config` mounts read-write at `/agent-config` in T3 Code. It contains `AGENTS.md`, `skills/` and shared direnv configuration.
+- `/mnt/SSD/agent-config` mounts read-write at `/agent-config` in T3 Code. It contains `AGENTS.md` and `skills/`. Direnv trust is machine-local and defined in Nix.
   Syncthing mounts the same directory at `/var/syncthing/Sync/agent-config`,
   with the same UID and without recursively changing its permissions.
 
@@ -139,10 +139,10 @@ the container to reconcile changed extension paths, then reload existing Pi
 threads. Restart sessions after changing Pi itself. Do not use `pi update` to
 replace the Nix-managed executable or put extension code in agent-config.
 
-Direnv automatically approves `.envrc` contents in `/workspace/nix` and repo
-checkouts below `/workspace/code/` and `/home/t3/.t3/worktrees/`. A wrapper
-selects native whitelist config only after canonical-path/boundary checks.
-Sibling-prefix paths, `.envrc` files directly in the code or worktree parent,
+Direnv automatically approves `.envrc` files below `/workspace/` and
+`/home/t3/.t3/worktrees/`. A wrapper selects the Nix-generated whitelist only
+when both the directory and `.envrc` pass lexical and resolved path checks.
+Sibling-prefix paths, `.envrc` files at either trust root itself,
 and symlink escapes retain manual approval. Changes from Git pulls are trusted
 automatically in approved roots. Both scopes use nix-direnv and strict
 environment evaluation, so failed setup does not fall through into command

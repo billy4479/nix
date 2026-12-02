@@ -39,9 +39,9 @@ Edit the shared library at `/agent-config/skills` on serverone or
 `~/agent-config/skills` on a desktop. `computerone` already uses the two-way
 Syncthing folder `cjkpa-hypdt`. Verify the server has that folder at
 `/var/syncthing/Sync/agent-config`; add or verify `portatilo` on the same folder
-at `~/agent-config` using the Syncthing UI. Review the shared `direnv/` tree
-before extending the share, and back up any populated laptop destination before
-accepting it. Only the source is synchronized, not credentials or generated views.
+at `~/agent-config` using the Syncthing UI. Back up any populated laptop
+destination before accepting it. Only the source is synchronized, not
+credentials, generated views, or direnv trust.
 
 Each managed `SKILL.md` needs both fields:
 
@@ -66,6 +66,14 @@ machine. Reload or reopen a session if its harness caches discovery. On Pi, use
 `/t3-reload`. The filter controls T3's managed global skill discovery, not file
 access or project, built-in, or plugin skill discovery. `exec-in-container`
 remains project-local; standalone desktop providers do not get the T3 skill views.
+
+## Direnv trust
+
+On `computerone` and `portatilo`, the Home Manager direnv wrapper automatically
+approves `.envrc` files below `~/.t3/worktrees/`. Other locations keep normal
+manual approval. On `serverone`, the container also auto-approves locations
+below `/workspace/`. Neither policy approves an `.envrc` at the trust root
+itself or follows symlinks outside the trusted roots.
 
 ## Build and validate
 

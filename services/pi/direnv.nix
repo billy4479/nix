@@ -1,4 +1,11 @@
-{ pkgs }:
+{
+  pkgs,
+  roots ? [
+    "/workspace"
+    "/home/t3/.t3/worktrees"
+  ],
+  preserveManualConfig ? false,
+}:
 let
   toml = pkgs.formats.toml { };
   manualConfig = toml.generate "pi-direnv-manual.toml" {
@@ -6,11 +13,7 @@ let
   };
   trustedConfig = toml.generate "pi-direnv-trusted.toml" {
     global.strict_env = true;
-    whitelist.prefix = [
-      "/workspace/code/"
-      "/workspace/nix/"
-      "/home/t3/.t3/worktrees/"
-    ];
+    whitelist.prefix = map (root: "${root}/") roots;
   };
   configuration =
     pkgs.runCommand "pi-direnv-config" { } # sh
@@ -24,9 +27,13 @@ let
 in
 (pkgs.writeShellScriptBin "direnv" # sh
   ''
-    exec ${pkgs.python3}/bin/python3 ${./direnv.py} ${pkgs.direnv}/bin/direnv ${configuration} "$@"
+    exec ${pkgs.python3}/bin/python3 ${./direnv.py} ${pkgs.direnv}/bin/direnv "$0" ${configuration} \
+      ${
+        if preserveManualConfig then "inherit" else "generated"
+      } ${pkgs.lib.escapeShellArgs roots} -- "$@"
   ''
 ).overrideAttrs
   (_: {
+    inherit (pkgs.direnv) version;
     passthru = { inherit configuration; };
   })

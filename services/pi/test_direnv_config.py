@@ -7,7 +7,6 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 import direnv
 
@@ -26,13 +25,23 @@ class DirenvConfigTest(unittest.TestCase):
             outside.touch()
             envrc = checkout / ".envrc"
             envrc.touch()
-            with patch.object(direnv, "WORKTREE_ROOT", root):
-                self.assertEqual(direnv.config_scope(checkout), "trusted")
-                self.assertEqual(direnv.config_scope(root), "manual")
-                self.assertEqual(direnv.config_scope(sibling), "manual")
-                envrc.unlink()
-                envrc.symlink_to(outside)
-                self.assertEqual(direnv.config_scope(checkout), "manual")
+            workspace = parent / "workspace"
+            project = workspace / "another-project"
+            project.mkdir(parents=True)
+            (workspace / ".envrc").touch()
+            (project / ".envrc").touch()
+            desktop_roots = (root,)
+            server_roots = (workspace, root)
+            for roots in (desktop_roots, server_roots):
+                self.assertEqual(direnv.config_scope(checkout, roots), "trusted")
+                self.assertEqual(direnv.config_scope(root, roots), "manual")
+                self.assertEqual(direnv.config_scope(sibling, roots), "manual")
+            self.assertEqual(direnv.config_scope(project, server_roots), "trusted")
+            self.assertEqual(direnv.config_scope(project, desktop_roots), "manual")
+            self.assertEqual(direnv.config_scope(workspace, server_roots), "manual")
+            envrc.unlink()
+            envrc.symlink_to(outside)
+            self.assertEqual(direnv.config_scope(checkout, desktop_roots), "manual")
 
     def test_generated_configs_load_and_reject_failed_environments(self):
         configuration = Path(os.environ["TEST_DIRENV_CONFIG"])
@@ -46,7 +55,7 @@ class DirenvConfigTest(unittest.TestCase):
                 if scope == "trusted":
                     self.assertEqual(
                         parsed["whitelist"]["prefix"],
-                        ["/workspace/code/", "/workspace/nix/", "/home/t3/.t3/worktrees/"],
+                        ["/workspace/", "/home/t3/.t3/worktrees/"],
                     )
                 else:
                     self.assertNotIn("whitelist", parsed)

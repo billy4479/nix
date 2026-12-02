@@ -140,9 +140,7 @@ let
       (pkgs.writeTextDir "/etc/bashrc" # sh
         ''
           if [[ $- == *i* ]]; then
-            # direnv's generated hook embeds its own store executable. Route
-            # every prompt through the scoped wrapper, not just hook creation.
-            eval "$(${pkgs.direnv}/bin/direnv hook bash | ${pkgs.gnused}/bin/sed 's#${pkgs.direnv}/bin/direnv#/bin/direnv#g')"
+            eval "$(/bin/direnv hook bash)"
           fi
         ''
       )
