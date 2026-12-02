@@ -1,4 +1,6 @@
-# T3 Code web
+# T3 Code
+
+## Web and CLI
 
 This package builds the web client and Node.js server from source, without the
 desktop app, Electron, or mobile workspaces. The executable is `t3`:
@@ -11,5 +13,17 @@ Node.js, Git and GitHub CLI are provided by the package. Provider executables
 and other external tools come from the caller's `PATH`, so you can supply them
 in your own wrapper. No coding agent or browser is installed automatically.
 
-Update with `./t3code/update.sh`. Run the web-server and native-terminal check
-with `nix build .#t3code.tests.web`.
+Run the web-server and native-terminal check with `nix build .#t3code.tests.web`.
+
+## Desktop
+
+```sh
+nix run .#t3code-desktop
+```
+
+Install `t3code-desktop` for the T3 Code application-menu entry. The Linux
+Electron app starts the same server and serves the same web assets as `t3code`.
+Only the desktop shell and its dependencies are built separately. Updates are
+managed by Nix, not the in-app updater.
+
+Update both packages from the repository root with `./packages/update.sh t3code`.
