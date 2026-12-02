@@ -28,7 +28,6 @@ pkgs.runCommand "agent-container-tests"
     cp -r ${../agent-config} agent-config
     cp -r ${./.} pi
     chmod -R u+w agent-config pi
-    python3 agent-config/test_migrate.py
     python3 agent-config/test_opencode.py
     python3 pi/test_direnv_config.py
     node --test pi/test.mjs

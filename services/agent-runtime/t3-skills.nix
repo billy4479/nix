@@ -7,11 +7,12 @@
 let
   python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
   profile = "${home}/.t3/profiles";
+  browserSkill = "${pkgs.agent-browser}/skills/agent-browser";
   browser =
     pkgs.runCommand "t3-agent-browser-skill" { } # sh
       ''
         mkdir -p "$out"
-        cp -r${pkgs.agent-browser}/skills/agent-browser/. "$out/"
+        cp -r -- "${browserSkill}/." "$out/"
         chmod u+w "$out/SKILL.md"
         ${pkgs.gnused}/bin/sed -i '1a harness: all\nmachine: serverone' "$out/SKILL.md"
       '';
