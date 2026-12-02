@@ -40,6 +40,8 @@ let
   roots = lib.mapAttrs (
     name: container: pkgs.callPackage ../containers/image-root.nix { inherit name container; }
   ) containers;
+  t3codeNixConf = "${roots.t3code}/etc/nix/nix.conf";
+  caches = import ../flake/caches.nix { cudaSupport = true; };
   identities = lib.mapAttrsToList (name: container: {
     inherit name;
     root = roots.${name}.identity;
@@ -112,9 +114,16 @@ pkgs.runCommand "container-images-test"
     nativeBuildInputs = [ pkgs.python3 ];
     script = ./container-images.py;
     inherit casesFile;
+    inherit t3codeNixConf;
   }
   # sh
   ''
     python "$script" "$casesFile"
+
+    # Cache configuration is baked into the image and must mirror flake/caches.nix.
+    for entry in ${lib.escapeShellArgs (caches.substituters ++ caches.trusted-public-keys)}; do
+      grep -qF "$entry" "$t3codeNixConf"
+    done
+
     touch "$out"
   ''

@@ -68,6 +68,12 @@ deliberately disabled. Approval modes and project trust are not OS sandboxes.
 No host daemon/runtime socket is mounted. Workspace and instruction files
 remain shared with Syncthing.
 
+Cache configuration is baked into that read-only root at `/etc/nix/nix.conf`
+from `flake/caches.nix` with `cudaSupport = true`: every shared substituter plus
+`cache.nixos-cuda.org`, so the container can build `computerone`'s CUDA
+configuration. Edit the cache lists in `flake/caches.nix` and redeploy; no
+per-user Nix configuration is needed inside the container.
+
 Chromium with fonts/container-compatible flags, nvim-fmt, Nix, nix-direnv,
 Git/GitHub CLI, SSH and the existing agent utilities are available. Language
 formatters still come from project devShells. `agent-browser` is installed as a

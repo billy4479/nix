@@ -121,6 +121,9 @@ let
       IdentitiesOnly yes
       StrictHostKeyChecking accept-new
   '';
+  # The container builds for every host, computerone included: keep the CUDA
+  # cache even though serverone itself has no GPU.
+  caches = import ../../flake/caches.nix { cudaSupport = true; };
   files = pkgs.symlinkJoin {
     name = "t3code-container-config";
     paths = [
@@ -129,6 +132,9 @@ let
         sandbox = false
         build-users-group =
         warn-dirty = false
+
+        substituters = ${lib.concatStringsSep " " caches.substituters}
+        trusted-public-keys = ${lib.concatStringsSep " " caches.trusted-public-keys}
       '')
       (pkgs.writeTextDir "/etc/gitconfig" ''
         [safe]
