@@ -13,6 +13,12 @@
       inherit (inputs.agent-up.packages.${system}) agent-up agent-up-server;
       quote-bot = inputs.quote-bot.packages.${system}.default;
       read-nix-docs = inputs.read-nix-docs.packages.${system}.default;
+
+      kdePackages = prev.kdePackages.overrideScope (
+        _: kdePrev: {
+          akonadi = kdePrev.akonadi.override { backend = "sqlite"; };
+        }
+      );
     }
     // (import ../packages {
       pkgs = prev;
