@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "session.h"
 #include "../spi/transport.h"
+#include "image.h"
 #include "protocol.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -22,7 +23,7 @@
 #define KEY_PATH "/var/lib/fingerprint-gxfp5120.psk"
 #endif
 
-enum { IMAGE_RECORD = 9216, IMAGE_PLAINTEXT = 7688, IMAGE_C0_BODY = 7693 };
+enum { IMAGE_RECORD = 9216 };
 
 struct link {
   int fd;
@@ -329,21 +330,10 @@ static void report_plain_image(const uint8_t bytes[IMAGE_C0_BODY]) {
          (unsigned long long)((n * squares - sum * sum) / (n * n)));
   /* OEM generic message validation accepts 0x88 as an explicit skip.
    * For this image shape, five payload metadata bytes precede the pixels,
-   * then four candidate CRC bytes precede the generic message trailer. */
+   * then four pixel CRC bytes precede the generic message trailer. */
   printf("capture_plain_trailer=%s\n", bytes[IMAGE_C0_BODY - 1] == 0x88
                                            ? "oem_checksum_skipped"
                                            : "not_fixed_88");
-  uint32_t crc = UINT32_MAX;
-  for (size_t i = 8; i < IMAGE_PLAINTEXT; i++) {
-    crc ^= (uint32_t)bytes[i] << 24;
-    for (unsigned int bit = 0; bit < 8; bit++)
-      crc = (crc << 1) ^ ((crc >> 31) ? UINT32_C(0x04c11db7) : 0);
-  }
-  const uint8_t *tail = bytes + IMAGE_PLAINTEXT;
-  uint32_t swapped = (uint32_t)tail[2] << 24 | (uint32_t)tail[3] << 16 |
-                     (uint32_t)tail[0] << 8 | tail[1];
-  printf("capture_pixel_crc_candidate=%s\n",
-         crc == swapped ? "match" : "mismatch");
 }
 
 static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
@@ -384,15 +374,20 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
     for (size_t i = 0; i < io->length; i++)
       sum += io->input[i];
     bool skipped = !ret && io->input[IMAGE_C0_BODY - 1] == 0x88;
+    bool pixels_ok = !ret && c0_pixel_crc_valid(io->input, io->length);
     if (!ret)
+      printf("capture_pixel_crc=%s\n", pixels_ok ? "match" : "mismatch");
+    if (pixels_ok)
       report_plain_image(io->input);
     mbedtls_platform_zeroize(io->input, sizeof(io->input));
     printf("capture_plain_checksum=%s\n", skipped               ? "skipped"
                                           : !ret && sum == 0xaa ? "valid"
                                                                 : "unverified");
-    puts(ret ? "result=capture_plain_frame_incomplete"
-             : "result=capture_plain_frame_received");
-    return ret;
+    bool valid = pixels_ok && (skipped || sum == 0xaa);
+    puts(ret     ? "result=capture_plain_frame_incomplete"
+         : valid ? "result=capture_plain_crc_valid"
+                 : "result=capture_plain_integrity_failed");
+    return valid ? 0 : -1;
   }
   if (ret) {
     puts("result=capture_record_unavailable");

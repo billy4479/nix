@@ -52,3 +52,12 @@ the second mode reply, and the touched run got the delayed `82` response but
 no image ACK. V13 drops ImageBase for this diagnostic. The bare image request
 already produced the target C0 frame on v7, so this avoids making the integrity
 comparison depend on unrelated navigation and mode replies.
+
+V13 received two complete frames on portatilo, one untouched and one touched.
+Both matched the word-swapped CRC-32/MPEG-2 over the 7680 packed pixel bytes,
+and both ended with the OEM's `0x88` skip marker. The mean decoded sample
+changed from 2699 untouched to 1614 touched. The touched run returned valid
+pixels even though the firmware TLS status bit was off at the preceding
+sample. The probe now requires the pixel CRC before reporting a successful
+C0 capture. This confirms working contact-sensitive acquisition and transport
+integrity, not ridge quality, matching accuracy, or cryptographic protection.

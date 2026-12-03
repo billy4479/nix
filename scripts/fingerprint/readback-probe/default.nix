@@ -36,6 +36,8 @@ stdenv.mkDerivation {
       runHook preCheck
       $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/protocol.c readback-probe/test_protocol.c spi/queries.c -o test-protocol
       ./test-protocol
+      $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/test_image.c -o test-image
+      ./test-image
       $CC -std=c11 -O2 -Wall -Wextra -Werror spi/transport.c spi/queries.c spi/test_transport.c -Wl,--wrap=ioctl -o test-transport
       ./test-transport
       $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/protocol.c readback-probe/probe.c readback-probe/session.c readback-probe/mock_transport.c spi/queries.c -lmbedtls -lmbedx509 -lmbedcrypto -o test-probe
