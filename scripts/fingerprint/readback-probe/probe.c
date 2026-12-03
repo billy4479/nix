@@ -117,7 +117,7 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     puts("mcu_state=not_requested");
   struct readback_parser reply;
   uint16_t counter = 1;
-  if (capture) {
+  if (capture && !configured) {
     /* The reference uses D5 to end the previous volatile session. */
     if (sensor_send(fd, QUERY_TLS_END, counter++, 0) != 0) {
       puts("result=tls_initial_cleanup_failed");
@@ -170,10 +170,19 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
       return 0;
     }
     uint8_t packet[CONFIG_PACKET_SIZE];
-    if (!sensor_configuration(reply.data, counter++, packet)) {
+    /* Reserve the first counter for the session cleanup before upload. */
+    if (!sensor_configuration(reply.data, counter + 1, packet)) {
       puts("result=otp_calibration_integrity_failed");
       return 2;
     }
+    /* Read calibration while the reader is still in the state used by
+     * the standalone register probe, then end any previous session. */
+    if (sensor_send(fd, QUERY_TLS_END, counter++, 0) != 0) {
+      puts("result=tls_initial_cleanup_failed");
+      return 1;
+    }
+    sensor_pause(100);
+    counter++;
     if (sensor_write_fragment(fd, packet, sizeof(packet)) != 0) {
       puts("result=configuration_transfer_failed");
       return 1;

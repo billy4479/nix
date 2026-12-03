@@ -232,3 +232,9 @@ TLS and the nine-frame comparison. This changes operating configuration
 on the sensor. The OEM reapplies it during initialization, but retention
 across a full power cycle on this unit remains unverified. The tool does
 not upload firmware or replace the PSK.
+
+The first configured run stopped before sending the download. It saw 119
+matching register responses without observing the fresh ACK required by the
+chip preflight. The standalone calibration read had worked without sending
+D5 first. The follow-up reads chip ID and OTP in that same order, then
+ends the prior session before downloading the configuration.
