@@ -101,3 +101,18 @@ session. It logs 12 same-finger and 16 cross-finger pair scores for each
 preprocessing mode, plus the gap between the weakest same-finger score and
 strongest cross-finger score. A positive gap means separation only for this
 batch. The pair scores share captures and are not independent error-rate trials.
+
+V4 collected all eight images with valid pixel CRCs and cleaned up normally.
+Results (higher similarity is better):
+
+| Processing | Lowest same-finger | Highest different-finger | Gap |
+| --- | ---: | ---: | ---: |
+| Raw | 0.1205 | 0.6495 | -0.5290 |
+| Row/column offsets removed | 0.1664 | 0.6720 | -0.5055 |
+
+No threshold separates this batch in either mode. Do not repeat this test
+unchanged or use its scores for authentication. The next useful comparison is
+against the community driver's image preprocessing and feature matcher, using
+the same captures in memory. Its reference notes also warn that fixed sensor
+artifacts can dominate that matcher, so better scores alone would not resolve
+the capture-quality or unauthenticated-image concerns.
