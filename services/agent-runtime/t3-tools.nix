@@ -2,7 +2,7 @@
 with pkgs;
 [
   pi-coding-agent
-  claude-code
+  (import ./direnv-plugins.nix { inherit pkgs; }).claude
   codex
   opencode
   antigravity-cli

@@ -165,7 +165,7 @@ between calls select the new environment. A `cd` **inside one command** does
 not run an interactive prompt hook: use `direnv exec /path/to/project bash -c
 'command'` explicitly. T3's interactive Bash loads direnv at each prompt.
 
-### Codex direnv plugin
+### Shell direnv plugins
 
 The Nix-managed T3 server and desktop launcher install and enable
 `direnv@billy-local` in the provider's Codex profile at startup. They install
@@ -173,12 +173,16 @@ from the Nix store using Codex's plugin installer. Review and trust the plugin
 hook using `/hooks` in the Codex CLI under the
 [same profile as T3](T3CODE_FLEET.md), then start a fresh T3 Codex session.
 
-The hook loads direnv inside each local Codex Bash or Zsh tool call, using its
-execution directory and the existing direnv wrapper on PATH. If direnv
-rejects the environment, the shell exits before running the requested command.
-An in-command `cd` keeps the environment loaded at startup. The hook applies
-to agent tool calls. The setup preamble is included in Codex's command approval
-checks and can affect command-prefix matches.
+The Nix-managed T3 Claude Code binary loads its direnv plugin via
+`--plugin-dir`. T3 also installs and enables the Antigravity plugin at startup
+using the provider's home directory. Use the provider binary paths and profile
+settings documented in the [fleet setup](T3CODE_FLEET.md).
+
+These hooks load direnv inside local shell tool calls, using each command's
+execution directory and the existing direnv wrapper on PATH. If direnv rejects
+the environment, the shell exits before running the requested command.
+An in-command `cd` keeps the environment loaded at startup. The setup preamble
+can affect exact command-prefix approvals.
 
 ## Compatibility and acceptance
 

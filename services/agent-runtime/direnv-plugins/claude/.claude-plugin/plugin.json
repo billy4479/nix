@@ -1,0 +1,6 @@
+{
+  "name": "billy-direnv",
+  "version": "1.0.0",
+  "description": "Load the direnv environment before shell tool calls.",
+  "author": { "name": "Billy" }
+}

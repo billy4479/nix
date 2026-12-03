@@ -1,0 +1,7 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "billy-direnv",
+  "displayName": "Direnv",
+  "version": "1.0.0",
+  "description": "Load the direnv environment before shell tool calls."
+}
