@@ -16,6 +16,7 @@ let
     machine = extraConfig.hostname;
   };
   extensions = import ../../../services/pi/extensions { inherit pkgs; };
+  installCodexDirenv = import ../../../services/codex/setup.nix { inherit pkgs; };
   portable = import (runtime + "/tools.nix") { inherit pkgs; };
   desktopTools = with pkgs; [
     agent-browser
@@ -41,6 +42,8 @@ let
     "${skills.publisher} || exit $?"
     "--run"
     "${pkgs.python3}/bin/python3 ${../../../services/pi/setup.py} --desktop --home ${lib.escapeShellArg home} --shared ${lib.escapeShellArg shared} --extensions ${extensions} || exit $?"
+    "--run"
+    "CODEX_HOME=${lib.escapeShellArg "${skills.profile}/codex"} ${installCodexDirenv} || exit $?"
     "--prefix"
     "PATH"
     ":"
