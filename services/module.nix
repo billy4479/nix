@@ -395,6 +395,7 @@ let
     [ domain ]
     ++ map (label: "${label}.${domain}") [
       "www"
+      "qr"
       "internal"
       "ns"
       "quote-book"

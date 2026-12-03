@@ -5,6 +5,10 @@ reachable (domain), and who can reach it (access tier); the nginx vhost, the
 vps edge DNAT forwards and the bind9 records are generated from that
 declaration.
 
+Serverone's nginx also serves static sites directly. The QR code generator
+at `qr.polpetta.online` lives in `sites/qr` and uses the existing wildcard
+DNS and TLS certificate. It generates and downloads QR codes in the browser.
+
 ## Layout
 
 ```

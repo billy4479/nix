@@ -23,6 +23,7 @@ let
   ];
   nginxConfig = pkgs.callPackage ./config.nix { inherit externalTrafficFrom domain; };
   homepage = pkgs.callPackage ../../sites/homepage { };
+  qrSite = pkgs.callPackage ../../sites/qr { };
 in
 {
   polpetta.externalTrafficFrom = externalTrafficFrom;
@@ -76,6 +77,11 @@ in
       {
         hostPath = "${homepage}";
         containerPath = "/srv/homepage";
+        readOnly = true;
+      }
+      {
+        hostPath = "${qrSite}";
+        containerPath = "/srv/qr";
         readOnly = true;
       }
       {

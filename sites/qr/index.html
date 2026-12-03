@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <title>QR Code Generator</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; }
+      main { max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+      textarea, button { font: inherit; }
+      textarea { box-sizing: border-box; display: block; width: 100%; margin: .5rem 0 1rem; padding: .5rem; }
+      button { padding: .5rem .75rem; }
+      canvas { display: block; width: min(100%, 20rem); height: auto; margin: 1.25rem 0 .75rem; }
+    </style>
+    <script defer src="qrcode.js"></script>
+    <script defer src="qr.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>QR Code Generator</h1>
+      <p>Your text stays in this browser.</p>
+      <label for="text">Text or URL</label>
+      <textarea id="text" rows="4" spellcheck="false" autocomplete="off"></textarea>
+      <button id="generate" type="button">Generate QR code</button>
+      <noscript>Enable JavaScript to generate QR codes.</noscript>
+      <p id="status" role="status"></p>
+      <div id="result" hidden>
+        <canvas id="code" role="img" aria-label="Generated QR code"></canvas>
+        <a id="download" download="qr-code.png">Download PNG</a>
+      </div>
+    </main>
+  </body>
+</html>
