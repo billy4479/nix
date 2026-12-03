@@ -46,6 +46,25 @@ int main(void) {
          packet[13] == 0xff);
   assert(sensor_query_packet((enum sensor_query)99, 1, 0, packet) == 0);
 
+  /* OEM register read, with a stale reply followed by the fresh ACK/data. */
+  {
+    const uint8_t chip_id[] = {0xcc, 0xf2, 1, 0, 0xa0, 9, 0,    0xa9, 0x82, 6,
+                               0,    0,    0, 0, 4,    0, 0x1e, 0,    0,    0};
+    assert(sensor_query_packet(QUERY_CHIP_ID, 1, 0, packet) == sizeof(chip_id));
+    assert(!memcmp(packet, chip_id, sizeof(chip_id)));
+    uint8_t record[32];
+    const uint8_t data[] = {0, 4, 0x25, 0};
+    struct readback_parser p = {.query = QUERY_CHIP_ID};
+    size_t n = frame(record, 0x82, data, sizeof(data));
+    assert(readback_feed(&p, record, n) == 0 && !p.done && p.foreign == 1);
+    const uint8_t ack[] = {0x82, 1};
+    n = frame(record, 0xb0, ack, sizeof(ack));
+    assert(readback_feed(&p, record, n) == 0 && p.ack && !p.done);
+    n = frame(record, 0x82, data, sizeof(data));
+    assert(readback_feed(&p, record, n) == 0 && p.done && p.length == 4);
+    assert(!memcmp(p.data, data, sizeof(data)));
+  }
+
   /* An old A8 reply must not satisfy the new firmware preflight before ACK. */
   {
     uint8_t record[64];

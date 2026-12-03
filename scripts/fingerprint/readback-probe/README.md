@@ -133,6 +133,11 @@ both gradient baselines and the community matcher. The report logs only
 aggregate image statistics and comparison scores. See
 [the experiment notes](../../../docs/FINGERPRINT-OEM-CAPTURE.md).
 
+Use `--identify` for one read of the four-byte OEM chip identification
+register after the firmware preflight. It reports the chip ID only.
+Both identification and capture diagnostics discard raw mailbox windows,
+including windows read during the firmware preflight.
+
 Historical command for the completed v2 key-readback experiment:
 
 ```sh

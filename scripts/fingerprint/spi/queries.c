@@ -27,6 +27,12 @@ size_t sensor_query_packet(enum sensor_query query, uint16_t counter,
     payload[1] = timestamp;
     payload[2] = timestamp >> 8;
     break;
+  case QUERY_CHIP_ID:
+    /* OEM ChipRegRead: read four bytes at register address zero. */
+    command = 0x82;
+    length = 5;
+    payload[3] = 4;
+    break;
   case QUERY_HASH:
   case QUERY_WRAPPED: {
     command = 0xe4;

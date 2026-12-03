@@ -158,3 +158,11 @@ The ten differences are at offsets 115, 116, 119, 120, 123, 127, 131,
 initialization difference for further work. The differing fields and
 the corresponding chip ID on portatilo still need verification before
 using this configuration on it.
+
+The OEM reads the chip ID at `0x06a8e3` by calling `ChipRegRead`
+(`0x05c058`) at register address zero for four bytes. The call at
+`0x05c154` sends command `0x82` with payload `00 00 00 04 00`; the
+driver combines response bytes 1 and 2 as a little-endian ID at
+`0x06a9a1`. The `--identify` diagnostic sends the same read after
+the firmware preflight and requires a fresh ACK and four-byte response.
+It reports the ID and cleanup status.

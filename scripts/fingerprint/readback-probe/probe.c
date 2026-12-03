@@ -49,10 +49,12 @@ static int query(int fd, FILE *raw, enum sensor_query kind, uint16_t sequence,
   long start = sensor_milliseconds();
   if (start < 0)
     return 1;
-  fprintf(raw, "\nquery=%u\nsequence=%u\n", kind, sequence);
-  uint8_t packet[24];
-  size_t length = sensor_query_packet(kind, sequence, 0, packet);
-  dump(raw, "tx", packet, length);
+  if (raw) {
+    fprintf(raw, "\nquery=%u\nsequence=%u\n", kind, sequence);
+    uint8_t packet[24];
+    size_t length = sensor_query_packet(kind, sequence, 0, packet);
+    dump(raw, "tx", packet, length);
+  }
   if (sensor_send(fd, kind, sequence, 0) != 0)
     return 1;
   sensor_pause(5);
@@ -65,15 +67,19 @@ static int query(int fd, FILE *raw, enum sensor_query kind, uint16_t sequence,
     uint8_t status[4], data[256];
     if (sensor_read_mailbox(fd, status, data) != 0)
       return 1;
-    dump(raw, "status", status, sizeof(status));
-    dump(raw, "rx", data, sizeof(data));
+    if (raw) {
+      dump(raw, "status", status, sizeof(status));
+      dump(raw, "rx", data, sizeof(data));
+      if (fflush(raw) != 0)
+        return 1;
+    }
     /* Each mailbox poll has a new read-command phase and can contain a new
      * reply, not a contiguous continuation of the previous window. Do not let
      * an incomplete old frame swallow a new ACK at the next window's start.
      * All allowlisted responses fit in one complete 256-byte window.
      */
     parser->used = 0;
-    if (fflush(raw) != 0 || readback_feed(parser, data, sizeof(data)) != 0)
+    if (readback_feed(parser, data, sizeof(data)) != 0)
       return 1;
     if (parser->done)
       break;
@@ -87,10 +93,11 @@ static int query(int fd, FILE *raw, enum sensor_query kind, uint16_t sequence,
 }
 
 static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
-               bool handshake, bool capture, bool compare) {
+               bool handshake, bool capture, bool compare, bool identify) {
   if (sensor_configure(fd) != 0)
     return 1;
-  puts(compare      ? "profile=ite-20066-compare-v4"
+  puts(identify     ? "profile=ite-20066-chip-id"
+       : compare    ? "profile=ite-20066-compare-v5"
        : capture    ? "profile=ite-20066-capture-v13"
        : handshake  ? "profile=ite-20066-tls-handshake-v1"
        : hello_only ? "profile=ite-20066-tls-hello-v1"
@@ -120,6 +127,16 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     return 2;
   }
   puts("firmware=GF_ITE_EC_20066");
+  if (identify) {
+    result = query(fd, NULL, QUERY_CHIP_ID, counter, &reply);
+    if (result != 0 || reply.length != 4) {
+      puts("result=chip_id_unavailable");
+      return result == 0 ? 2 : result;
+    }
+    printf("chip_id=%02x%02x\nresult=chip_id_read\n", reply.data[2],
+           reply.data[1]);
+    return 0;
+  }
   if (hello_only || handshake) {
     sensor_pause(100);
     result = query(fd, raw, QUERY_TLS_START, counter++, &reply);
@@ -189,6 +206,7 @@ int main(int argc, char **argv) {
          "--check-clienthello sends a TLS start command instead of querying "
          "keys.\n"
          "--verify-tls tests the handshake using the existing local key.\n"
+         "--identify reads the sensor chip ID.\n"
          "Requires a private output directory. No GPIO requests, reset, "
          "configuration,\n"
          "enrollment, key upload or fallback. --capture-one uses IRQ input\n"
@@ -198,10 +216,11 @@ int main(int argc, char **argv) {
   }
   bool hash_only = argc == 3 && !strcmp(argv[1], "--check-hash");
   bool hello_only = argc == 3 && !strcmp(argv[1], "--check-clienthello");
+  bool identify = argc == 3 && !strcmp(argv[1], "--identify");
   bool compare = argc == 3 && !strcmp(argv[1], "--compare");
   bool capture = compare || (argc == 3 && !strcmp(argv[1], "--capture-one"));
   bool handshake = capture || (argc == 3 && !strcmp(argv[1], "--verify-tls"));
-  if (argc != 2 && !hash_only && !hello_only && !handshake) {
+  if (argc != 2 && !hash_only && !hello_only && !handshake && !identify) {
     fprintf(stderr, "Use the reviewed run.sh as sudo\n");
     return 1;
   }
@@ -216,24 +235,27 @@ int main(int argc, char **argv) {
     perror("disable process dumps");
     return 1;
   }
-  int raw_fd = private_file("raw-spi.txt");
-  if (raw_fd < 0) {
-    perror("create private raw log");
-    return 1;
-  }
-  FILE *raw = fdopen(raw_fd, "w");
-  if (!raw) {
-    close(raw_fd);
-    return 1;
+  FILE *raw = NULL;
+  if (!capture && !identify) {
+    int raw_fd = private_file("raw-spi.txt");
+    if (raw_fd < 0) {
+      perror("create private raw log");
+      return 1;
+    }
+    raw = fdopen(raw_fd, "w");
+    if (!raw) {
+      close(raw_fd);
+      return 1;
+    }
   }
   setvbuf(stdout, NULL, _IOLBF, 0);
   int fd = sensor_open(argv[argc == 3 ? 2 : 1]);
-  int result =
-      fd < 0 ? 1
-             : run(fd, raw, hash_only, hello_only, handshake, capture, compare);
+  int result = fd < 0 ? 1
+                      : run(fd, raw, hash_only, hello_only, handshake, capture,
+                            compare, identify);
   if (fd >= 0)
     close(fd);
-  if (fclose(raw) != 0)
+  if (raw && fclose(raw) != 0)
     result = 1;
   return result;
 }
