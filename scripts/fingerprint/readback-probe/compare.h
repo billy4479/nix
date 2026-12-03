@@ -17,6 +17,24 @@ static inline void unpack_pixels(const uint8_t *image, uint16_t *pixels) {
 
 /* Exploratory only: compare horizontal gradients in a fixed central crop,
  * allowing small translations. No threshold, rotation model, or login use. */
+/* Remove additive row and column offsets without clipping the residual. */
+static inline void remove_bands(uint16_t *pixels) {
+  int rows[PIXEL_HEIGHT] = {0}, cols[PIXEL_WIDTH] = {0}, total = 0;
+  for (int y = 0; y < PIXEL_HEIGHT; y++) {
+    for (int x = 0; x < PIXEL_WIDTH; x++) {
+      int p = pixels[y * PIXEL_WIDTH + x];
+      rows[y] += p;
+      cols[x] += p;
+      total += p;
+    }
+  }
+  for (int y = 0; y < PIXEL_HEIGHT; y++)
+    for (int x = 0; x < PIXEL_WIDTH; x++)
+      pixels[y * PIXEL_WIDTH + x] =
+          8192 + pixels[y * PIXEL_WIDTH + x] - rows[y] / PIXEL_WIDTH -
+          cols[x] / PIXEL_HEIGHT + total / PIXEL_COUNT;
+}
+
 static inline double compare_pixels(const uint16_t *a, const uint16_t *b) {
   double best = -1;
   for (int dy = -6; dy <= 6; dy++) {

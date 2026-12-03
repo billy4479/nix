@@ -458,6 +458,15 @@ static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
   printf(
       "compare_same=%.4f\ncompare_different_a=%.4f\ncompare_different_b=%.4f\n",
       same, different_a, different_b);
+  remove_bands(held);
+  for (size_t i = 0; i < 3; i++)
+    remove_bands(images[i]);
+  printf(
+      "compare_debanded_hold=%.4f\ncompare_debanded_same=%.4f\n"
+      "compare_debanded_different_a=%.4f\ncompare_debanded_different_b=%.4f\n",
+      compare_pixels(images[0], held), compare_pixels(images[0], images[1]),
+      compare_pixels(images[0], images[2]),
+      compare_pixels(images[1], images[2]));
   puts("result=compare_complete_no_auth_decision");
   ret = 0;
 out:

@@ -90,7 +90,7 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
                bool handshake, bool capture, bool compare) {
   if (sensor_configure(fd) != 0)
     return 1;
-  puts(compare      ? "profile=ite-20066-compare-v2"
+  puts(compare      ? "profile=ite-20066-compare-v3"
        : capture    ? "profile=ite-20066-capture-v13"
        : handshake  ? "profile=ite-20066-tls-handshake-v1"
        : hello_only ? "profile=ite-20066-tls-hello-v1"

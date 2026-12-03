@@ -76,3 +76,12 @@ so far. The second probe adds a fourth sample without lifting the first finger
 and uses the same metric. A weak same-hold score points toward unstable image
 content or a metric that cannot see it; a strong score only shows that the
 unchanged placement is repeatable and may also reflect fixed sensor artifacts.
+
+V2 returned four CRC-valid images and scored 0.9989 for the unchanged hold,
+0.2984 for the repositioned same finger, and 0.1323 and 0.4313 for the two
+cross-finger pairs. The repeatability problem is across placements, not
+between consecutive captures in the same hold. These scores do not distinguish
+pose changes from sensor artifacts. V3 reports the same scores before and
+after subtracting additive row and column offsets from the same four frames.
+This isolates the effect of band removal without changing capture or setting
+an authentication threshold.
