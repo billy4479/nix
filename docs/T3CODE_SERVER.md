@@ -181,7 +181,8 @@ settings documented in the [fleet setup](T3CODE_FLEET.md).
 
 These hooks load direnv inside local shell tool calls, using each command's
 execution directory and the existing direnv wrapper on PATH. If direnv rejects
-the environment, the shell exits before running the requested command.
+the environment, the shell shows the setup diagnostics and exits before running
+the requested command. Successful setup runs quietly.
 An in-command `cd` keeps the environment loaded at startup. The setup preamble
 can affect exact command-prefix approvals.
 
