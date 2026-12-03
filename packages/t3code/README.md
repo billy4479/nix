@@ -1,5 +1,8 @@
 # T3 Code
 
+Both packages target x86_64 Linux with glibc. The pnpm dependency fetch skips
+optional native packages for other platforms.
+
 ## Web and CLI
 
 This package builds the web client and Node.js server from source, without the

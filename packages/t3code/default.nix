@@ -36,6 +36,14 @@ stdenv.mkDerivation (finalAttrs: {
     "@t3tools/scripts..."
   ];
 
+  # fetchPnpmDeps uses --force and opts into fetching foreign optional packages.
+  pnpmFetchFlags = [
+    "--config.force-ignores-platform=false"
+    "--os=linux"
+    "--cpu=x64"
+    "--libc=glibc"
+  ];
+
   pnpmDeps = fetchPnpmDeps {
     inherit (finalAttrs)
       pname
@@ -45,7 +53,8 @@ stdenv.mkDerivation (finalAttrs: {
       ;
     pnpm = pnpm_12;
     fetcherVersion = 5;
-    hash = "sha256-XgG3MWi1cc2jPPM3qMiM6WrAEFPsMQPm9JGzyvUX56M=";
+    pnpmInstallFlags = finalAttrs.pnpmFetchFlags;
+    hash = "sha256-kEzYKXQXNbK+qLnjoIOdpr8ids2h5Ve6EW9LzzeNFt8=";
   };
 
   nativeBuildInputs = [
@@ -156,9 +165,6 @@ stdenv.mkDerivation (finalAttrs: {
     changelog = "https://github.com/pingdotgg/t3code/releases/tag/v${finalAttrs.version}";
     license = lib.licenses.mit;
     mainProgram = "t3";
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-    ];
+    platforms = [ "x86_64-linux" ];
   };
 })
