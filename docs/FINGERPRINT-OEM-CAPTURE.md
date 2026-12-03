@@ -1,0 +1,48 @@
+# Goodix OEM capture trace
+
+Static trace of the same `gfspi.dll` 1.1.17.140 used in the
+[upload investigation](FINGERPRINT-UPLOAD.md), SHA-256
+`074c7425704bc61cab63ab61ff9c50dcae6eb0dd896c87b0e2f0c862e585aa34`.
+Addresses below are RVAs (subtract `0x180000000` from `objdump -d -Mintel`
+addresses). This trace does not execute the DLL or touch the sensor.
+
+## Transport and dispatch
+
+- The ITE ISR calls the 256-byte mailbox reader (`0x00fde4`) at `0x01ae12`.
+  The header validator (`0x014ec4`) accepts tags with high nibble A, B, or C
+  and checks that tag + both length bytes equals the header check byte modulo
+  256. At `0x01af2a` the ISR sets its total to header length + four. At
+  `0x01b07c` it appends up to 256 bytes per invocation until that total is met.
+- At `0x01bab0` the ISR routes B-tag bodies to the TLS receive queue; otherwise
+  `0x01bca0` calls `0x0205bc`, whose A and C branches both pass the body to
+  the same command dispatcher (`0x0606ec`). A C0 envelope while TLS is active
+  is therefore not a protocol contradiction. It does not authenticate the
+  image, nor establish why this hardware chooses that envelope over B0.
+- At `0x060b4a` the generic command checksum includes the opcode and both
+  inner length bytes, in addition to the payload. A final `0x88` takes an
+  explicit skip branch at `0x060ba3`. The earlier Linux probe omitted both
+  length bytes, so its `unverified` value is not proof of corrupted data.
+- The image branch (`0x060dfc`, reached for command group 2) separately calls
+  an image-check callback at `0x060e75`, with the payload pointer advanced by
+  five bytes and the inner length reduced by six (the five metadata bytes and
+  the generic trailer). It logs CRC success or failure based on the callback
+  result. For the observed 7693-byte body, the callback's span is bytes
+  `[8, 7692)`: 7680 packed pixel bytes plus four candidate CRC bytes.
+
+## Next validation
+
+The DLL contains an MSB-first CRC-32 implementation (`0x015b4c`, `0x015bf0`)
+with polynomial `0x04c11db7` and initialization to `0xffffffff` at known
+call sites. The related GXFP5130 community image code uses that CRC on pixels
+with the four trailer bytes in 16-bit word-swapped order. The exact callback
+binding at `0x0ecbb0` has not been resolved, so that ordering is a candidate,
+not an OEM-proven rule for this GXFP5120. Likewise, the OEM capture entry at
+`0x068234` calls a sensor-specific command callback; the trace has not shown
+a host command that forces B0 on `20066`.
+
+V12 keeps the working v10 capture sequence unchanged. It reports the corrected
+generic checksum, the explicit skip marker if present, the candidate pixel CRC,
+and aggregate pixel statistics only. Compare one untouched and one touched
+capture. No frames, pixels, templates, or keys are saved by this diagnostic.
+Neither checksum provides cryptographic authentication, and login remains
+out of scope for C0 captures.

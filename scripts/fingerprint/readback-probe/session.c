@@ -421,9 +421,23 @@ static void report_plain_image(const uint8_t bytes[IMAGE_C0_BODY]) {
   printf("capture_pixel_summary=min:%u,max:%u,mean:%llu,variance:%llu\n", low,
          high, (unsigned long long)(sum / n),
          (unsigned long long)((n * squares - sum * sum) / (n * n)));
+  /* OEM generic message validation accepts 0x88 as an explicit skip.
+   * For this image shape, five payload metadata bytes precede the pixels,
+   * then four candidate CRC bytes precede the generic message trailer. */
   printf("capture_plain_trailer=%s\n", bytes[IMAGE_C0_BODY - 1] == 0x88
-                                           ? "fixed_88_candidate"
+                                           ? "oem_checksum_skipped"
                                            : "not_fixed_88");
+  uint32_t crc = UINT32_MAX;
+  for (size_t i = 8; i < IMAGE_PLAINTEXT; i++) {
+    crc ^= (uint32_t)bytes[i] << 24;
+    for (unsigned int bit = 0; bit < 8; bit++)
+      crc = (crc << 1) ^ ((crc >> 31) ? UINT32_C(0x04c11db7) : 0);
+  }
+  const uint8_t *tail = bytes + IMAGE_PLAINTEXT;
+  uint32_t swapped = (uint32_t)tail[2] << 24 | (uint32_t)tail[3] << 16 |
+                     (uint32_t)tail[0] << 8 | tail[1];
+  printf("capture_pixel_crc_candidate=%s\n",
+         crc == swapped ? "match" : "mismatch");
 }
 
 static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
@@ -463,14 +477,17 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
           : collect_image(io, irq, &plain);
   close(irq);
   if (plain) {
-    uint8_t sum = 0;
+    /* The outer length is body length; its tag is not the inner opcode. */
+    uint8_t sum = (uint8_t)(IMAGE_C0_BODY & 0xff) + (IMAGE_C0_BODY >> 8);
     for (size_t i = 0; i < io->length; i++)
       sum += io->input[i];
+    bool skipped = !ret && io->input[IMAGE_C0_BODY - 1] == 0x88;
     if (!ret)
       report_plain_image(io->input);
     mbedtls_platform_zeroize(io->input, sizeof(io->input));
-    printf("capture_plain_checksum=%s\n",
-           !ret && sum == 0xaa ? "valid" : "unverified");
+    printf("capture_plain_checksum=%s\n", skipped               ? "skipped"
+                                          : !ret && sum == 0xaa ? "valid"
+                                                                : "unverified");
     puts(ret ? "result=capture_plain_frame_incomplete"
              : "result=capture_plain_frame_received");
     return ret;
