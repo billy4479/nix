@@ -16,7 +16,6 @@ let
   preview = config.polpetta.generated.agentPreview;
   extensions = import ../pi/extensions { inherit pkgs; };
   installCodexDirenv = import ../codex/setup.nix { inherit pkgs; };
-  direnvPlugins = import ../agent-runtime/direnv-plugins.nix { inherit pkgs; };
   development = import ../agent-runtime/development.nix { inherit pkgs flakeInputs; };
   direnv = import ../pi/direnv.nix { inherit pkgs; };
   skills = import ../agent-runtime/t3-skills.nix {
@@ -46,7 +45,6 @@ let
         mkdir -p /tmp/opencode
         ${pkgs.python3}/bin/python3 ${../pi/setup.py} --home "$HOME" --extensions ${extensions}
         ${installCodexDirenv}
-        ${direnvPlugins.installAntigravity}
         ${skills.publisher}
         ${skills.publisher} --watch &
         children=("$!")

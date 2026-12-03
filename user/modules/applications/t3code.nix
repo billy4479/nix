@@ -17,7 +17,6 @@ let
   };
   extensions = import ../../../services/pi/extensions { inherit pkgs; };
   installCodexDirenv = import ../../../services/codex/setup.nix { inherit pkgs; };
-  direnvPlugins = import (runtime + "/direnv-plugins.nix") { inherit pkgs; };
   portable = import (runtime + "/tools.nix") { inherit pkgs; };
   desktopTools = with pkgs; [
     agent-browser
@@ -45,8 +44,6 @@ let
     "${pkgs.python3}/bin/python3 ${../../../services/pi/setup.py} --desktop --home ${lib.escapeShellArg home} --shared ${lib.escapeShellArg shared} --extensions ${extensions} || exit $?"
     "--run"
     "CODEX_HOME=${lib.escapeShellArg "${skills.profile}/codex"} ${installCodexDirenv} || exit $?"
-    "--run"
-    "HOME=${lib.escapeShellArg "${skills.profile}/antigravity"} ${direnvPlugins.installAntigravity} || exit $?"
     "--prefix"
     "PATH"
     ":"

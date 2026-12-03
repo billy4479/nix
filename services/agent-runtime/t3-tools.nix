@@ -5,7 +5,7 @@ with pkgs;
   (import ./direnv-plugins.nix { inherit pkgs; }).claude
   codex
   opencode
-  antigravity-cli
+  (import ./direnv-plugins.nix { inherit pkgs; }).antigravity
   # Pi's Zen provider starts a local Bun relay.
   bun
 ]

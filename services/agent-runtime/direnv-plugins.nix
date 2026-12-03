@@ -19,10 +19,10 @@ in
       ''
         exec ${pkgs.lib.getExe pkgs.claude-code} --plugin-dir ${claudePlugin} "$@"
       '';
-  installAntigravity =
-    pkgs.writeShellScript "install-antigravity-direnv" # sh
+  antigravity =
+    pkgs.writeShellScriptBin "agy" # sh
       ''
-        ${pkgs.lib.getExe' pkgs.antigravity-cli "agy"} plugin install ${antigravityPlugin} || exit $?
-        exec ${pkgs.lib.getExe' pkgs.antigravity-cli "agy"} plugin enable billy-direnv
+        exec ${pkgs.lib.getExe pkgs.python3} ${./direnv-plugins/agy.py} \
+          ${pkgs.lib.getExe' pkgs.antigravity-cli "agy"} ${antigravityPlugin} "$@"
       '';
 }

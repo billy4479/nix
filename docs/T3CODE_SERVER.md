@@ -174,8 +174,9 @@ hook using `/hooks` in the Codex CLI under the
 [same profile as T3](T3CODE_FLEET.md), then start a fresh T3 Codex session.
 
 The Nix-managed T3 Claude Code binary loads its direnv plugin via
-`--plugin-dir`. T3 also installs and enables the Antigravity plugin at startup
-using the provider's home directory. Use the provider binary paths and profile
+`--plugin-dir`. The Nix-managed Antigravity binary installs and enables its
+plugin in the `--gemini-dir` profile when T3 launches ACP.
+Use the provider binary paths and profile
 settings documented in the [fleet setup](T3CODE_FLEET.md).
 
 These hooks load direnv inside local shell tool calls, using each command's
