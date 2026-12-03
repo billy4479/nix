@@ -303,25 +303,32 @@ static int report_tls_state(struct link *io) {
   return 0;
 }
 
-/* The reference per-press path arms finger detection and selects finger
- * mode before sending the same image request. No config upload is needed
- * to test this sequence, and these settings are volatile. */
-static int arm_finger(struct link *io) {
-  static const uint8_t frames[][22] = {
-      {0xa0, 0x12, 0,    0xb2, 0x34, 0x0f, 0,    0x0a, 1,    0x80, 0x89,
-       0x80, 0xa7, 0x80, 0x8a, 0x80, 0x92, 0x80, 0x81, 0x80, 0x90, 0xff},
-      {0xa0, 0x12, 0,    0xb2, 0x36, 0x0f, 0,    9,    1,    0x80, 0xb0,
-       0x80, 0xc1, 0x80, 0xa7, 0x80, 0xb8, 0x80, 0xad, 0x80, 0xbe, 0x20},
-  };
-  for (size_t i = 0; i < sizeof(frames) / sizeof(frames[0]); i++) {
-    uint16_t counter = io->counter++;
-    uint8_t tx[28] = {0xcc, 0xf2, counter, counter >> 8};
-    memcpy(tx + 4, frames[i], sizeof(frames[i]));
-    if (sensor_write_fragment(io->fd, tx, sizeof(tx)) != 0)
+/* Drain transient setup replies without printing or persisting payloads. */
+static int drain_setup(struct link *io, int irq) {
+  for (unsigned int i = 0; i < 32; i++) {
+    struct pollfd p = {.fd = irq, .events = POLLIN};
+    int ready = poll(&p, 1, 100);
+    if (!ready)
+      return (int)i;
+    if (ready < 0 && errno == EINTR)
+      continue;
+    struct gpio_v2_line_event event;
+    uint8_t status[4], window[256];
+    if (ready < 0 || !(p.revents & POLLIN) ||
+        read(irq, &event, sizeof(event)) != sizeof(event) ||
+        sensor_read_mailbox(io->fd, status, window) != 0)
       return -1;
-    sensor_pause(32);
   }
-  return 0;
+  return -1;
+}
+
+static int send_setup(struct link *io, const uint8_t *frame, size_t length) {
+  uint16_t counter = io->counter++;
+  uint8_t tx[28] = {0xcc, 0xf2, counter, counter >> 8};
+  if (length > sizeof(tx) - 4)
+    return -1;
+  memcpy(tx + 4, frame, length);
+  return sensor_write_fragment(io->fd, tx, (length + 7) & ~(size_t)3);
 }
 
 /* Read the mode reply before sending 20. The fixed delay in v8 left this
@@ -360,6 +367,36 @@ static int wait_finger_mode(struct link *io, int irq) {
   return reply.done && reply.length == 16 ? 0 : -1;
 }
 
+/* The reference starts a fresh session with ImageBase before trying its
+ * shorter per-press sequence. Use only its volatile commands, not 90-config. */
+static int prepare_image_base(struct link *io, int irq) {
+  static const uint8_t boot_mode[] = {
+      0xa0, 0x12, 0,    0xb2, 0x36, 0x0f, 0,    9,    1,    0xb0, 0xb0,
+      0xc0, 0xc0, 0xa7, 0xa7, 0xb9, 0xb9, 0xae, 0xae, 0xbe, 0xbe, 0xe3};
+  static const uint8_t nav[] = {0xa0, 6, 0, 0xa6, 0x50, 3, 0, 1, 0, 0x56};
+  static const uint8_t finger_mode[] = {
+      0xa0, 0x12, 0,    0xb2, 0x36, 0x0f, 0,    9,    1,    0x80, 0xb0,
+      0x80, 0xc1, 0x80, 0xa7, 0x80, 0xb8, 0x80, 0xad, 0x80, 0xbe, 0x20};
+  static const uint8_t setup[] = {0xa0, 9,    0, 0xa9, 0x82, 6,   0,
+                                  0,    0x82, 0, 2,    0,    0x9e};
+  if (send_setup(io, boot_mode, sizeof(boot_mode)) != 0 ||
+      wait_finger_mode(io, irq) != 0 || send_setup(io, nav, sizeof(nav)) != 0)
+    return -1;
+  int count = drain_setup(io, irq);
+  if (count < 0)
+    return -1;
+  printf("capture_nav_parcels=%d\n", count);
+  if (send_setup(io, finger_mode, sizeof(finger_mode)) != 0 ||
+      wait_finger_mode(io, irq) != 0 ||
+      send_setup(io, setup, sizeof(setup)) != 0)
+    return -1;
+  count = drain_setup(io, irq);
+  if (count < 0)
+    return -1;
+  printf("capture_setup_parcels=%d\n", count);
+  return 0;
+}
+
 static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
   /* The reference driver follows Finished with D4 before using the sensor. */
   if (sensor_send(io->fd, QUERY_TLS_READY, io->counter++, 0) != 0) {
@@ -378,14 +415,9 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
     return -1;
   }
   puts("capture_irq_input=279");
-  if (arm_finger(io) != 0) {
+  if (prepare_image_base(io, irq) != 0) {
     close(irq);
-    puts("result=capture_arm_failed");
-    return -1;
-  }
-  if (wait_finger_mode(io, irq) != 0) {
-    close(irq);
-    puts("result=capture_mode_reply_unavailable");
+    puts("result=capture_image_base_setup_failed");
     return -1;
   }
   sensor_pause(32);

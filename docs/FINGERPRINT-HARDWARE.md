@@ -384,6 +384,12 @@ mode settings only. It reports the three command ACKs independently.
 V8 received ACKs for 34 and 36 and a 16-byte mode reply, but no image ACK.
 V9 reads the mode ACK and reply before sending the image request instead of
 assuming the fixed delay is enough. An unanswered mode command stops capture.
+V9 restored the image ACK but still returned the 7693-byte C0 frame instead
+of TLS application data. The capture-phase ACK counters do not include the
+mode ACK consumed during setup. V10 tests the reference's first-image
+sequence (36, 50, 36, 82, then 20) instead of its later per-press sequence.
+It waits for each mode reply and drains the navigation and setup replies
+without saving data. It does not import the reference configuration.
 
 ## Consequences for bring-up
 
