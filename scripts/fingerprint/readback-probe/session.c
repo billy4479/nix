@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "session.h"
 #include "../spi/transport.h"
+#include "protocol.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/gpio.h>
@@ -266,10 +267,44 @@ static int collect_image(struct link *io, int irq, bool *plain) {
   return expected && io->length == expected ? 0 : -1;
 }
 
+/* The host can verify Finished before the firmware has enabled image TLS.
+ * Query the firmware using the reference live timestamp and literal checksum.
+ */
+static int report_tls_state(struct link *io) {
+  long start = sensor_milliseconds();
+  if (start < 0 ||
+      sensor_send(io->fd, QUERY_TLS_STATE, io->counter++, (uint16_t)start) != 0)
+    return -1;
+  struct readback_parser reply = {.query = QUERY_STATE};
+  sensor_pause(5);
+  for (unsigned int i = 0; i < 32; i++) {
+    uint8_t status[4], window[256];
+    if (sensor_read_mailbox(io->fd, status, window) != 0)
+      return -1;
+    reply.used = 0;
+    if (readback_feed(&reply, window, sizeof(window)) != 0)
+      return -1;
+    if (reply.done && reply.length == 20) {
+      printf("capture_mcu_tls=%s\n", reply.data[1] & 2 ? "on" : "off");
+      return 0;
+    }
+    if (reply.done)
+      break;
+    sensor_pause(10);
+  }
+  puts("capture_mcu_tls=no_valid_reply");
+  return 0;
+}
+
 static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
   /* The reference driver follows Finished with D4 before using the sensor. */
   if (sensor_send(io->fd, QUERY_TLS_READY, io->counter++, 0) != 0) {
     puts("result=capture_session_setup_failed");
+    return -1;
+  }
+  sensor_pause(100);
+  if (report_tls_state(io) != 0) {
+    puts("result=capture_state_query_failed");
     return -1;
   }
   sensor_pause(100);

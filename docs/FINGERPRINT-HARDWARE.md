@@ -370,6 +370,13 @@ in memory after the ACK, checks its image header and reports the body checksum
 separately. Plaintext is diagnostic only and is never accepted for matching or
 login, even if its checksum matches. No pixels are saved.
 
+V6 assembled all 7693 bytes and recognized the C0 image prefix, but the
+candidate body checksum did not validate. This confirms frame delivery, not
+pixel integrity. V7 follows the reference driver's post-handshake D4 with an
+AF state query using the live monotonic timestamp and the reference checksum
+convention. It reports whether the MCU itself says TLS is active, then tries
+the same capture. It still requires mbed TLS to verify any TLS image record.
+
 ## Consequences for bring-up
 
 - The declared mode-0/10 MHz ITE transport now has a successful live version

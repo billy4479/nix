@@ -40,7 +40,7 @@ stdenv.mkDerivation {
       ./test-transport
       $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/protocol.c readback-probe/probe.c readback-probe/session.c readback-probe/mock_transport.c spi/queries.c -lmbedtls -lmbedx509 -lmbedcrypto -o test-probe
       python readback-probe/test_probe.py ./test-probe
-      $CC -std=c11 -O2 -Wall -Wextra -Werror -DKEY_PATH='"test-psk.bin"' readback-probe/session.c readback-probe/test_session.c -lmbedtls -lmbedx509 -lmbedcrypto -o test-session
+      $CC -std=c11 -O2 -Wall -Wextra -Werror -DKEY_PATH='"test-psk.bin"' readback-probe/session.c readback-probe/test_session.c readback-probe/protocol.c -lmbedtls -lmbedx509 -lmbedcrypto -o test-session
       python readback-probe/test_session.py ./test-session
       python readback-probe/test_runner.py version-probe/run.sh
       bash -n version-probe/run.sh

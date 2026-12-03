@@ -90,12 +90,13 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
                bool handshake, bool capture) {
   if (sensor_configure(fd) != 0)
     return 1;
-  puts(capture      ? "profile=ite-20066-capture-v6"
+  puts(capture      ? "profile=ite-20066-capture-v7"
        : handshake  ? "profile=ite-20066-tls-handshake-v1"
        : hello_only ? "profile=ite-20066-tls-hello-v1"
        : hash_only  ? "profile=ite-20066-hash-diagnostic-v1"
                     : "profile=ite-20066-key-readback-v2");
-  puts("mcu_state=not_requested");
+  if (!capture)
+    puts("mcu_state=not_requested");
   struct readback_parser reply;
   uint16_t counter = 1;
   if (capture) {
