@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #define _GNU_SOURCE
 #include "../spi/transport.h"
+#include "configuration.h"
 #include "protocol.h"
 #include "session.h"
 #include <errno.h>
@@ -43,19 +44,12 @@ static void dump(FILE *file, const char *name, const uint8_t *data,
 /* Return 0 for a checksum-valid matching reply (including a refusal),
  * 2 for no reply, 1 for an I/O, framing or output error. No command retries.
  */
-static int query(int fd, FILE *raw, enum sensor_query kind, uint16_t sequence,
-                 struct readback_parser *parser) {
-  *parser = (struct readback_parser){.query = kind};
+static int collect_reply(int fd, FILE *raw, enum sensor_query kind,
+                         struct readback_parser *parser) {
+  *parser = (struct readback_parser){
+      .query = kind, .require_ack = kind == QUERY_CONFIGURATION};
   long start = sensor_milliseconds();
   if (start < 0)
-    return 1;
-  if (raw) {
-    fprintf(raw, "\nquery=%u\nsequence=%u\n", kind, sequence);
-    uint8_t packet[24];
-    size_t length = sensor_query_packet(kind, sequence, 0, packet);
-    dump(raw, "tx", packet, length);
-  }
-  if (sensor_send(fd, kind, sequence, 0) != 0)
     return 1;
   sensor_pause(5);
   for (unsigned int window = 0; window < 128; window++) {
@@ -92,19 +86,33 @@ static int query(int fd, FILE *raw, enum sensor_query kind, uint16_t sequence,
   return parser->done ? 0 : 2;
 }
 
+static int query(int fd, FILE *raw, enum sensor_query kind, uint16_t sequence,
+                 struct readback_parser *parser) {
+  if (raw) {
+    fprintf(raw, "\nquery=%u\nsequence=%u\n", kind, sequence);
+    uint8_t packet[24];
+    size_t length = sensor_query_packet(kind, sequence, 0, packet);
+    dump(raw, "tx", packet, length);
+  }
+  if (sensor_send(fd, kind, sequence, 0) != 0)
+    return 1;
+  return collect_reply(fd, raw, kind, parser);
+}
+
 static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
                bool handshake, bool capture, bool compare, bool identify,
-               bool calibration) {
+               bool calibration, bool configured) {
   if (sensor_configure(fd) != 0)
     return 1;
-  puts(calibration  ? "profile=ite-20066-calibration-read"
-       : identify   ? "profile=ite-20066-chip-id"
-       : compare    ? "profile=ite-20066-compare-v6"
-       : capture    ? "profile=ite-20066-capture-v13"
-       : handshake  ? "profile=ite-20066-tls-handshake-v1"
-       : hello_only ? "profile=ite-20066-tls-hello-v1"
-       : hash_only  ? "profile=ite-20066-hash-diagnostic-v1"
-                    : "profile=ite-20066-key-readback-v2");
+  puts(configured    ? "profile=ite-20066-configured-compare"
+       : calibration ? "profile=ite-20066-calibration-read"
+       : identify    ? "profile=ite-20066-chip-id"
+       : compare     ? "profile=ite-20066-compare-v6"
+       : capture     ? "profile=ite-20066-capture-v13"
+       : handshake   ? "profile=ite-20066-tls-handshake-v1"
+       : hello_only  ? "profile=ite-20066-tls-hello-v1"
+       : hash_only   ? "profile=ite-20066-hash-diagnostic-v1"
+                     : "profile=ite-20066-key-readback-v2");
   if (!capture)
     puts("mcu_state=not_requested");
   struct readback_parser reply;
@@ -129,7 +137,7 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     return 2;
   }
   puts("firmware=GF_ITE_EC_20066");
-  if (identify || calibration) {
+  if (identify || calibration || configured) {
     result = query(fd, NULL, QUERY_CHIP_ID, counter++, &reply);
     if (result != 0 || reply.length != 4) {
       puts("result=chip_id_unavailable");
@@ -137,7 +145,7 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     }
     unsigned int chip = (unsigned int)reply.data[2] << 8 | reply.data[1];
     printf("chip_id=%04x\n", chip);
-    if (!calibration) {
+    if (identify) {
       puts("result=chip_id_read");
       return 0;
     }
@@ -148,18 +156,35 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     result = query(fd, NULL, QUERY_OTP, counter, &reply);
     printf("otp_ack=%s\notp_length=%zu\n", reply.ack ? "yes" : "no",
            reply.length);
-    if (result != 0 || reply.length != 64) {
+    if (result != 0 || reply.length != OTP_SIZE) {
       puts("result=calibration_unavailable");
       return result == 0 ? 2 : result;
     }
-    /* These OEM offsets hold temperature and DAC calibration. Avoid
-     * logging the entire OTP block, which has device identifiers. */
-    printf("otp_tcode=%02x,%02x,%02x\n", reply.data[42], reply.data[43],
-           reply.data[45]);
-    printf("otp_dac=%02x,%02x,%02x,%02x\n", reply.data[46], reply.data[47],
-           reply.data[48], reply.data[49]);
-    puts("result=calibration_read");
-    return 0;
+    if (calibration) {
+      /* Report the relevant inputs without logging the whole OTP block. */
+      printf("otp_tcode=%02x,%02x,%02x\n", reply.data[42], reply.data[43],
+             reply.data[45]);
+      printf("otp_dac=%02x,%02x,%02x,%02x\n", reply.data[46], reply.data[47],
+             reply.data[48], reply.data[49]);
+      puts("result=calibration_read");
+      return 0;
+    }
+    uint8_t packet[CONFIG_PACKET_SIZE];
+    if (!sensor_configuration(reply.data, counter++, packet)) {
+      puts("result=otp_calibration_integrity_failed");
+      return 2;
+    }
+    if (sensor_write_fragment(fd, packet, sizeof(packet)) != 0) {
+      puts("result=configuration_transfer_failed");
+      return 1;
+    }
+    result = collect_reply(fd, NULL, QUERY_CONFIGURATION, &reply);
+    printf("configuration_ack=%s\n", reply.ack ? "yes" : "no");
+    if (result != 0 || reply.length != 1 || reply.data[0] != 1) {
+      puts("result=configuration_unconfirmed");
+      return result == 0 ? 2 : result;
+    }
+    puts("result=configuration_accepted");
   }
   if (hello_only || handshake) {
     sensor_pause(100);
@@ -232,6 +257,8 @@ int main(int argc, char **argv) {
          "--verify-tls tests the handshake using the existing local key.\n"
          "--identify reads the sensor chip ID.\n"
          "--calibration reads the OEM calibration inputs for chip 2504.\n"
+         "--compare-configured sends the calibrated OEM configuration once "
+         "before comparison.\n"
          "Requires a private output directory. No GPIO requests, reset, "
          "configuration,\n"
          "enrollment, key upload or fallback. --capture-one uses IRQ input\n"
@@ -243,7 +270,8 @@ int main(int argc, char **argv) {
   bool hello_only = argc == 3 && !strcmp(argv[1], "--check-clienthello");
   bool calibration = argc == 3 && !strcmp(argv[1], "--calibration");
   bool identify = argc == 3 && !strcmp(argv[1], "--identify");
-  bool compare = argc == 3 && !strcmp(argv[1], "--compare");
+  bool configured = argc == 3 && !strcmp(argv[1], "--compare-configured");
+  bool compare = configured || (argc == 3 && !strcmp(argv[1], "--compare"));
   bool capture = compare || (argc == 3 && !strcmp(argv[1], "--capture-one"));
   bool handshake = capture || (argc == 3 && !strcmp(argv[1], "--verify-tls"));
   if (argc != 2 && !hash_only && !hello_only && !handshake && !identify &&
@@ -279,7 +307,7 @@ int main(int argc, char **argv) {
   int fd = sensor_open(argv[argc == 3 ? 2 : 1]);
   int result = fd < 0 ? 1
                       : run(fd, raw, hash_only, hello_only, handshake, capture,
-                            compare, identify, calibration);
+                            compare, identify, calibration, configured);
   if (fd >= 0)
     close(fd);
   if (raw && fclose(raw) != 0)

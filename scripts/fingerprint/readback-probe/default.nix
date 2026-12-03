@@ -46,7 +46,9 @@ stdenv.mkDerivation {
       $CC -std=c11 -O2 -Wall -Wextra -Werror "''${glib_cflags[@]}" -I"$reference_dir" -c \
         readback-probe/reference.c "$reference_dir/gxfp5120-image.c" \
         "$reference_dir/goodix_sift.c" "$reference_dir/fastbrief/sigfm.c"
-      matcher=(reference.o gxfp5120-image.o goodix_sift.o sigfm.o "''${glib_libs[@]}")
+      sed -E 's/([0-9a-f]{2})/0x\1,/g' "$reference_dir/cc90.hex" >config-frame.inc
+      $CC -std=c11 -O2 -Wall -Wextra -Werror -I. -c readback-probe/configuration.c
+      matcher=(configuration.o reference.o gxfp5120-image.o goodix_sift.o sigfm.o "''${glib_libs[@]}")
       $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/protocol.c readback-probe/probe.c \
         readback-probe/session.c spi/queries.c spi/transport.c "''${matcher[@]}" \
         -lmbedtls -lmbedx509 -lmbedcrypto -lm -o readback-probe-bin
@@ -60,6 +62,8 @@ stdenv.mkDerivation {
       ./test-protocol
       $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/test_image.c -o test-image
       ./test-image
+      $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/test_configuration.c configuration.o -o test-configuration
+      ./test-configuration
       $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/test_compare.c -lm -o test-compare
       ./test-compare
       $CC -std=c11 -O2 -Wall -Wextra -Werror spi/transport.c spi/queries.c spi/test_transport.c -Wl,--wrap=ioctl -o test-transport

@@ -217,3 +217,18 @@ programmed calibration block. The OEM initialization invokes
 reply must follow a fresh ACK and have the profile's 64-byte length.
 The diagnostic reports only temperature and DAC inputs, omitting the
 rest of the block. The read does not apply the configuration.
+
+Portatilo returned a fresh ACK and the full 64-byte calibration reply.
+The three temperature calibration bytes agree under the OEM's redundancy
+rule. The decoded temperature and finger-detection values match the
+community profile, while the DAC values differ.
+
+`--compare-configured` checks the firmware, reads chip ID and OTP again,
+then verifies the temperature redundancy and both matching DAC copies
+using the OEM's complemented CRC-8. It patches the six calibration entries
+in the pinned profile, recomputes both checksums and sends a single
+`0x90` download. An ACK and successful completion are required before
+TLS and the nine-frame comparison. This changes operating configuration
+on the sensor. The OEM reapplies it during initialization, but retention
+across a full power cycle on this unit remains unverified. The tool does
+not upload firmware or replace the PSK.

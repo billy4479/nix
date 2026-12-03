@@ -35,6 +35,9 @@ static void accept(struct readback_parser *p, uint8_t command,
   case QUERY_FINGER_MODE:
     expected = 0x36;
     break;
+  case QUERY_CONFIGURATION:
+    expected = 0x90;
+    break;
   case QUERY_OTP:
     expected = 0xa6;
     break;
