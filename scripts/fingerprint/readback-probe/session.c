@@ -426,7 +426,7 @@ static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
       "Lift and reposition the same finger, then press Enter.",
       "Rest a different finger on the reader, then press Enter.",
   };
-  uint16_t images[3][PIXEL_COUNT];
+  uint16_t images[3][PIXEL_COUNT], held[PIXEL_COUNT];
   int ret = -1;
   for (size_t i = 0; i < 3; i++) {
     if (dprintf(tty, "%s\n", prompts[i]) < 0)
@@ -438,6 +438,15 @@ static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
     } while (n == 1 && c != '\n');
     if (n != 1 || capture_image(io, tls, images[i]) != 0)
       goto out;
+    if (i == 0) {
+      if (dprintf(tty, "Keep the first finger still for a second capture.\n") <
+          0)
+        goto out;
+      sensor_pause(250);
+      if (capture_image(io, tls, held) != 0)
+        goto out;
+      printf("compare_same_hold=%.4f\n", compare_pixels(images[0], held));
+    }
   }
   double same = compare_pixels(images[0], images[1]);
   double different_a = compare_pixels(images[0], images[2]);
@@ -453,6 +462,7 @@ static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
   ret = 0;
 out:
   close(tty);
+  mbedtls_platform_zeroize(held, sizeof(held));
   mbedtls_platform_zeroize(images, sizeof(images));
   return ret;
 }

@@ -68,3 +68,11 @@ different finger. It reports translation-tolerant gradient correlation scores,
 without an acceptance threshold or an authentication decision. It does not
 write pixels or templates. A single comparison cannot establish false-accept
 rates or readiness for login.
+
+On portatilo, the first comparison captured three complete CRC-valid images,
+but the same-finger score (0.2931) was below both different-finger scores
+(0.4476 and 0.4715). This rejects this metric as a login gate on the evidence
+so far. The second probe adds a fourth sample without lifting the first finger
+and uses the same metric. A weak same-hold score points toward unstable image
+content or a metric that cannot see it; a strong score only shows that the
+unchanged placement is repeatable and may also reflect fixed sensor artifacts.
