@@ -157,16 +157,23 @@ static int image_irq(void) {
 /* Validate envelope and record lengths, then let TLS verify the record. */
 static int collect_image(struct link *io, int irq) {
   size_t expected = 0;
-  unsigned int parcels = 0;
+  unsigned int parcels = 0, polls = 0;
   while (!expired(io) && parcels < 256) {
     struct pollfd p = {.fd = irq, .events = POLLIN};
     int ready = poll(&p, 1, 25);
-    if (!ready || (ready < 0 && errno == EINTR))
+    if (ready < 0 && errno == EINTR)
       continue;
-    struct gpio_v2_line_event event;
-    if (ready < 0 || !(p.revents & POLLIN) ||
-        read(irq, &event, sizeof(event)) != sizeof(event))
-      return -1;
+    if (ready) {
+      struct gpio_v2_line_event event;
+      if (ready < 0 || !(p.revents & POLLIN) ||
+          read(irq, &event, sizeof(event)) != sizeof(event))
+        return -1;
+    } else if (io->length) {
+      /* Do not insert speculative polls into an in-progress image. */
+      continue;
+    } else {
+      polls++;
+    }
     uint8_t status[4], window[256];
     if (sensor_read_mailbox(io->fd, status, window) != 0)
       return -1;
@@ -196,16 +203,24 @@ static int collect_image(struct link *io, int irq) {
     if (io->length == expected)
       break;
   }
-  printf("capture_parcels=%u\ncapture_record_bytes=%zu\n", parcels, io->length);
+  printf("capture_parcels=%u\ncapture_polls=%u\ncapture_record_bytes=%zu\n",
+         parcels, polls, io->length);
   return expected && io->length == expected ? 0 : -1;
 }
 
 static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
+  /* The reference driver follows Finished with D4 before using the sensor. */
+  if (sensor_send(io->fd, QUERY_TLS_READY, io->counter++, 0) != 0) {
+    puts("result=capture_session_setup_failed");
+    return -1;
+  }
+  sensor_pause(100);
   int irq = image_irq();
   if (irq < 0) {
     puts("result=capture_irq_unavailable");
     return -1;
   }
+  puts("capture_irq_input=279");
   /* Reference 20 image request only. Do not send its calibration/config. */
   uint16_t counter = io->counter++;
   const uint8_t cmd[] = {

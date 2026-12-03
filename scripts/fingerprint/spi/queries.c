@@ -11,9 +11,12 @@ size_t sensor_query_packet(enum sensor_query query, uint16_t counter,
     command = 0xa8;
     length = 2;
     break;
+  case QUERY_TLS_READY:
   case QUERY_TLS_END:
   case QUERY_TLS_START:
-    command = query == QUERY_TLS_START ? 0xd1 : 0xd5;
+    command = query == QUERY_TLS_START ? 0xd1
+              : query == QUERY_TLS_END ? 0xd5
+                                       : 0xd4;
     length = 2;
     break;
   case QUERY_STATE:

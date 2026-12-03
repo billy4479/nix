@@ -347,6 +347,11 @@ requires TLS record authentication and the expected plaintext image shape.
 It also tries the reference D5 volatile-session cleanup before the first A8
 query and after the capture attempt, so it can be tested without a reboot.
 A successful SPI send does not prove that the sensor accepted cleanup.
+V2 reached a fresh verified handshake without rebooting, but no interrupt-driven
+capture parcels arrived. V3 adds the reference driver's post-handshake D4
+command and bounded mailbox polling while waiting for the image header. Once a
+record starts, the remaining parcels are read only on interrupt. No raw image
+data is logged.
 
 ## Consequences for bring-up
 
