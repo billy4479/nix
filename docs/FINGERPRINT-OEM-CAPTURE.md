@@ -95,3 +95,9 @@ For follow-up runs, read only the aggregate comparison scores and exit/cleanup
 status from the archive's `report.txt` over SSH after the user runs the probe.
 There is no need to relay the terminal transcript or publish a preview endpoint.
 Do not fetch raw SPI captures for routine comparisons.
+
+V4 alternates four fresh placements of each of two fingers in a single
+session. It logs 12 same-finger and 16 cross-finger pair scores for each
+preprocessing mode, plus the gap between the weakest same-finger score and
+strongest cross-finger score. A positive gap means separation only for this
+batch. The pair scores share captures and are not independent error-rate trials.

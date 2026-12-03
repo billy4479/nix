@@ -421,15 +421,13 @@ static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
     puts("result=compare_terminal_unavailable");
     return -1;
   }
-  static const char *prompts[] = {
-      "Rest a finger on the reader and press Enter with your other hand.",
-      "Lift and reposition the same finger, then press Enter.",
-      "Rest a different finger on the reader, then press Enter.",
-  };
-  uint16_t images[3][PIXEL_COUNT], held[PIXEL_COUNT];
+  enum { PER_FINGER = 4, SAMPLES = 2 * PER_FINGER };
+  uint16_t images[SAMPLES][PIXEL_COUNT];
   int ret = -1;
-  for (size_t i = 0; i < 3; i++) {
-    if (dprintf(tty, "%s\n", prompts[i]) < 0)
+  for (size_t i = 0; i < SAMPLES; i++) {
+    if (dprintf(tty, "%zu/%d: %s finger %c, then press Enter and hold still.\n",
+                i + 1, SAMPLES, i < 2 ? "Place" : "Lift and reposition",
+                i % 2 ? 'B' : 'A') < 0)
       goto out;
     char c;
     ssize_t n;
@@ -438,40 +436,36 @@ static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
     } while (n == 1 && c != '\n');
     if (n != 1 || capture_image(io, tls, images[i]) != 0)
       goto out;
-    if (i == 0) {
-      if (dprintf(tty, "Keep the first finger still for a second capture.\n") <
-          0)
-        goto out;
-      sensor_pause(250);
-      if (capture_image(io, tls, held) != 0)
-        goto out;
-      printf("compare_same_hold=%.4f\n", compare_pixels(images[0], held));
+  }
+  for (unsigned int pass = 0; pass < 2; pass++) {
+    double same_min = 1, different_max = -1;
+    for (size_t i = 0; i < SAMPLES; i++) {
+      for (size_t j = i + 1; j < SAMPLES; j++) {
+        double score = compare_pixels(images[i], images[j]);
+        if (score <= -1) {
+          puts("result=compare_insufficient_signal");
+          goto out;
+        }
+        bool same = i % 2 == j % 2;
+        if (same && score < same_min)
+          same_min = score;
+        if (!same && score > different_max)
+          different_max = score;
+        printf("compare_pair=%s,%s,%zu,%zu,%.4f\n", pass ? "debanded" : "raw",
+               same ? "same" : "different", i + 1, j + 1, score);
+      }
     }
+    printf("compare_range=%s,same_min:%.4f,different_max:%.4f,gap:%.4f\n",
+           pass ? "debanded" : "raw", same_min, different_max,
+           same_min - different_max);
+    if (!pass)
+      for (size_t i = 0; i < SAMPLES; i++)
+        remove_bands(images[i]);
   }
-  double same = compare_pixels(images[0], images[1]);
-  double different_a = compare_pixels(images[0], images[2]);
-  double different_b = compare_pixels(images[1], images[2]);
-  if (same <= -1 || different_a <= -1 || different_b <= -1) {
-    puts("result=compare_insufficient_signal");
-    goto out;
-  }
-  printf(
-      "compare_same=%.4f\ncompare_different_a=%.4f\ncompare_different_b=%.4f\n",
-      same, different_a, different_b);
-  remove_bands(held);
-  for (size_t i = 0; i < 3; i++)
-    remove_bands(images[i]);
-  printf(
-      "compare_debanded_hold=%.4f\ncompare_debanded_same=%.4f\n"
-      "compare_debanded_different_a=%.4f\ncompare_debanded_different_b=%.4f\n",
-      compare_pixels(images[0], held), compare_pixels(images[0], images[1]),
-      compare_pixels(images[0], images[2]),
-      compare_pixels(images[1], images[2]));
   puts("result=compare_complete_no_auth_decision");
   ret = 0;
 out:
   close(tty);
-  mbedtls_platform_zeroize(held, sizeof(held));
   mbedtls_platform_zeroize(images, sizeof(images));
   return ret;
 }

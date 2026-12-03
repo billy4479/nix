@@ -90,7 +90,7 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
                bool handshake, bool capture, bool compare) {
   if (sensor_configure(fd) != 0)
     return 1;
-  puts(compare      ? "profile=ite-20066-compare-v3"
+  puts(compare      ? "profile=ite-20066-compare-v4"
        : capture    ? "profile=ite-20066-capture-v13"
        : handshake  ? "profile=ite-20066-tls-handshake-v1"
        : hello_only ? "profile=ite-20066-tls-hello-v1"
@@ -193,7 +193,7 @@ int main(int argc, char **argv) {
          "configuration,\n"
          "enrollment, key upload or fallback. --capture-one uses IRQ input\n"
          "and attempts one capture without saving pixels. --compare takes "
-         "four samples.");
+         "eight alternating samples.");
     return 0;
   }
   bool hash_only = argc == 3 && !strcmp(argv[1], "--check-hash");
