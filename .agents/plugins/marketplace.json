@@ -1,0 +1,17 @@
+{
+  "name": "billy-local",
+  "plugins": [
+    {
+      "name": "direnv",
+      "source": {
+        "source": "local",
+        "path": "./services/codex/direnv"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
