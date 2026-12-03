@@ -50,6 +50,15 @@ int sensor_read_mailbox(int fd, uint8_t status[4], uint8_t out[256]) {
   out[3] = 0xb0 + n;
   return 0;
 }
+int sensor_send(int fd, enum sensor_query query, uint16_t counter,
+                uint16_t timestamp) {
+  (void)fd;
+  (void)query;
+  (void)counter;
+  (void)timestamp;
+  assert(!"unexpected session cleanup in handshake-only test");
+  return -1;
+}
 long sensor_milliseconds(void) {
   struct timespec ts;
   assert(clock_gettime(CLOCK_MONOTONIC, &ts) == 0);
@@ -62,5 +71,5 @@ int main(int argc, char **argv) {
   uint8_t hello[252];
   size_t n = peer_record(fd, hello, sizeof(hello));
   assert(n >= 5);
-  return gxfp_session(fd, hello, n, false);
+  return gxfp_session(fd, hello, n, false, 3);
 }

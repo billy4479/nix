@@ -340,6 +340,14 @@ sends one image request without the reference laptop's calibration or mode
 sequence. It requires an authenticated image record with the expected header
 and length and does not save pixels or enroll a template.
 
+Capture v1 verified TLS again and received 32 interrupt-driven SPI parcels,
+but none matched the reference image header byte for byte. Capture v2 checks
+for consistent, bounded envelope and TLS record lengths instead. It still
+requires TLS record authentication and the expected plaintext image shape.
+It also tries the reference D5 volatile-session cleanup before the first A8
+query and after the capture attempt, so it can be tested without a reboot.
+A successful SPI send does not prove that the sensor accepted cleanup.
+
 ## Consequences for bring-up
 
 - The declared mode-0/10 MHz ITE transport now has a successful live version

@@ -11,8 +11,9 @@ size_t sensor_query_packet(enum sensor_query query, uint16_t counter,
     command = 0xa8;
     length = 2;
     break;
+  case QUERY_TLS_END:
   case QUERY_TLS_START:
-    command = 0xd1;
+    command = query == QUERY_TLS_START ? 0xd1 : 0xd5;
     length = 2;
     break;
   case QUERY_STATE:
@@ -48,7 +49,9 @@ size_t sensor_query_packet(enum sensor_query query, uint16_t counter,
   /* The official ITE branch adds the no-ACK bit AFTER calculating checksum. */
   /* The reference GXFP5120 D1 frame instead checksums the literal opcode. */
   uint8_t checksum = 0xaa -
-                     (query == QUERY_TLS_START ? command : (command & 0xfe)) -
+                     ((query == QUERY_TLS_START || query == QUERY_TLS_END)
+                          ? command
+                          : (command & 0xfe)) -
                      packet[9];
   for (size_t i = 0; i < length; i++)
     checksum -= payload[i];

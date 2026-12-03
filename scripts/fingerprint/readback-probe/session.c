@@ -21,7 +21,7 @@
 #define KEY_PATH "/var/lib/fingerprint-gxfp5120.psk"
 #endif
 
-enum { IMAGE_RECORD = 0x1e45, IMAGE_PLAINTEXT = 7688 };
+enum { IMAGE_RECORD = 9216, IMAGE_PLAINTEXT = 7688 };
 
 struct link {
   int fd;
@@ -154,12 +154,9 @@ static int image_irq(void) {
   return ret < 0 ? -1 : req.fd;
 }
 
-/* An image spans several IRQ-delimited 256-byte parcels. After the exact
- * envelope and TLS header, take exactly one record and let TLS verify its MAC.
- */
+/* Validate envelope and record lengths, then let TLS verify the record. */
 static int collect_image(struct link *io, int irq) {
-  static const uint8_t header[] = {0xb0, 0x45, 0x1e, 0x13, 0x17,
-                                   3,    3,    0x1e, 0x40};
+  size_t expected = 0;
   unsigned int parcels = 0;
   while (!expired(io) && parcels < 256) {
     struct pollfd p = {.fd = irq, .events = POLLIN};
@@ -176,23 +173,31 @@ static int collect_image(struct link *io, int irq) {
     parcels++;
     size_t start = 0;
     if (!io->length) {
-      while (start + sizeof(header) <= sizeof(window) &&
-             memcmp(window + start, header, sizeof(header)))
-        start++;
-      if (start + sizeof(header) > sizeof(window))
+      for (; start + 9 <= sizeof(window); start++) {
+        const uint8_t *b = window + start;
+        size_t outer = (size_t)b[1] | (size_t)b[2] << 8;
+        size_t inner = 5 + ((size_t)b[7] << 8 | b[8]);
+        if (b[0] == 0xb0 && (uint8_t)(b[0] + b[1] + b[2]) == b[3] &&
+            b[4] == 0x17 && b[5] == 3 && b[6] <= 3 && outer == inner &&
+            outer >= IMAGE_PLAINTEXT && outer <= IMAGE_RECORD) {
+          expected = outer;
+          break;
+        }
+      }
+      if (!expected)
         continue;
-      start += 4; /* drop the ITE header, but retain the TLS record header */
+      start += 4;
     }
     size_t n = sizeof(window) - start;
-    if (n > IMAGE_RECORD - io->length)
-      n = IMAGE_RECORD - io->length;
+    if (n > expected - io->length)
+      n = expected - io->length;
     memcpy(io->input + io->length, window + start, n);
     io->length += n;
-    if (io->length == IMAGE_RECORD)
+    if (io->length == expected)
       break;
   }
   printf("capture_parcels=%u\ncapture_record_bytes=%zu\n", parcels, io->length);
-  return io->length == IMAGE_RECORD ? 0 : -1;
+  return expected && io->length == expected ? 0 : -1;
 }
 
 static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
@@ -230,8 +235,10 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
   return valid ? 0 : -1;
 }
 
-int gxfp_session(int fd, const uint8_t *hello, size_t length, bool capture) {
-  struct link io = {.fd = fd, .counter = 3, .start = sensor_milliseconds()};
+int gxfp_session(int fd, const uint8_t *hello, size_t length, bool capture,
+                 uint16_t counter) {
+  struct link io = {
+      .fd = fd, .counter = counter, .start = sensor_milliseconds()};
   if (io.start < 0 || length > 252 || !length)
     return 1;
   memcpy(io.input, hello, length);
@@ -276,6 +283,12 @@ int gxfp_session(int fd, const uint8_t *hello, size_t length, bool capture) {
     puts("result=tls_handshake_verified");
     if (capture)
       ret = capture_image(&io, &tls);
+  }
+  if (capture) {
+    int cleanup = sensor_send(fd, QUERY_TLS_END, io.counter, 0);
+    printf("tls_cleanup_sent=%s\n", cleanup == 0 ? "yes" : "no");
+    if (!ret && cleanup != 0)
+      ret = cleanup;
   }
   mbedtls_ssl_free(&tls);
   mbedtls_ssl_config_free(&config);

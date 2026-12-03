@@ -90,14 +90,23 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
                bool handshake, bool capture) {
   if (sensor_configure(fd) != 0)
     return 1;
-  puts(capture      ? "profile=ite-20066-capture-v1"
+  puts(capture      ? "profile=ite-20066-capture-v2"
        : handshake  ? "profile=ite-20066-tls-handshake-v1"
        : hello_only ? "profile=ite-20066-tls-hello-v1"
        : hash_only  ? "profile=ite-20066-hash-diagnostic-v1"
                     : "profile=ite-20066-key-readback-v2");
   puts("mcu_state=not_requested");
   struct readback_parser reply;
-  int result = query(fd, raw, QUERY_VERSION, 1, &reply);
+  uint16_t counter = 1;
+  if (capture) {
+    /* The reference uses D5 to end the previous volatile session. */
+    if (sensor_send(fd, QUERY_TLS_END, counter++, 0) != 0) {
+      puts("result=tls_initial_cleanup_failed");
+      return 1;
+    }
+    sensor_pause(100);
+  }
+  int result = query(fd, raw, QUERY_VERSION, counter++, &reply);
   if (result != 0) {
     puts("result=version_unavailable");
     return result;
@@ -111,11 +120,11 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
   puts("firmware=GF_ITE_EC_20066");
   if (hello_only || handshake) {
     sensor_pause(100);
-    result = query(fd, raw, QUERY_TLS_START, 2, &reply);
+    result = query(fd, raw, QUERY_TLS_START, counter++, &reply);
     printf("tls_start_ack=%s\n", reply.ack ? "yes" : "no");
     if (result == 0 && handshake) {
       puts("tls_clienthello=received");
-      return gxfp_session(fd, reply.data, reply.length, capture);
+      return gxfp_session(fd, reply.data, reply.length, capture, counter);
     }
     puts(result == 0 ? "result=tls_clienthello_received"
                      : "result=tls_clienthello_unavailable");
