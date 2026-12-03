@@ -85,3 +85,13 @@ pose changes from sensor artifacts. V3 reports the same scores before and
 after subtracting additive row and column offsets from the same four frames.
 This isolates the effect of band removal without changing capture or setting
 an authentication threshold.
+
+V3 completed all four captures. The same-finger score after repositioning was
+0.6596 before band removal and 0.6571 after; the highest different-finger
+score went from 0.3598 to 0.3742. Band removal did not improve separation in
+this run. This single successful trial does not overturn the earlier overlap.
+
+For follow-up runs, read only the aggregate comparison scores and exit/cleanup
+status from the archive's `report.txt` over SSH after the user runs the probe.
+There is no need to relay the terminal transcript or publish a preview endpoint.
+Do not fetch raw SPI captures for routine comparisons.
