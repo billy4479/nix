@@ -5,11 +5,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { IMAGE_PLAINTEXT = 7688, IMAGE_C0_BODY = 7693, IMAGE_PIXEL_OFFSET = 8 };
+enum { IMAGE_PLAINTEXT = 7688, IMAGE_BODY = 7693, IMAGE_PIXEL_OFFSET = 8 };
 
-/* C0 capture integrity only. A CRC is not biometric authentication. */
-static inline bool c0_pixel_crc_valid(const uint8_t *body, size_t length) {
-  if (length != IMAGE_C0_BODY)
+/* Image transport integrity. The CRC covers the packed pixel bytes. */
+static inline bool image_pixel_crc_valid(const uint8_t *body, size_t length) {
+  if (length != IMAGE_BODY)
     return false;
   uint32_t crc = UINT32_MAX;
   for (size_t i = IMAGE_PIXEL_OFFSET; i < IMAGE_PLAINTEXT; i++) {
@@ -21,5 +21,16 @@ static inline bool c0_pixel_crc_valid(const uint8_t *body, size_t length) {
   uint32_t swapped = (uint32_t)tail[2] << 24 | (uint32_t)tail[3] << 16 |
                      (uint32_t)tail[0] << 8 | tail[1];
   return crc == swapped;
+}
+
+static inline bool image_checksum_valid(const uint8_t *body, size_t length) {
+  if (length != IMAGE_BODY)
+    return false;
+  if (body[IMAGE_BODY - 1] == 0x88)
+    return true; /* OEM explicit skip marker for the generic checksum. */
+  uint8_t sum = 0;
+  for (size_t i = 0; i < length; i++)
+    sum += body[i];
+  return sum == 0xaa;
 }
 #endif

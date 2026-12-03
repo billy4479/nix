@@ -166,3 +166,14 @@ driver combines response bytes 1 and 2 as a little-endian ID at
 `0x06a9a1`. The `--identify` diagnostic sends the same read after
 the firmware preflight and requires a fresh ACK and four-byte response.
 It reports the ID and cleanup status.
+
+The OEM's TLS receive worker passes the decrypted record body to the same
+dispatcher at `0x0606ec` (`call` at `0x025629`). That dispatcher checks
+that the buffer covers the declared inner length plus three header bytes.
+An image header of `20 0a 1e` therefore requires the full 7693-byte
+body, including the CRC and generic trailer. Earlier probes only allowed
+7688 bytes on the TLS path, which could discard an authentic image matching
+the OEM format. The probe now checks the full body after mbed TLS verifies
+the record. Both paths use the OEM inner checksum over the body alone,
+with the explicit `0x88` marker handled separately. Live tests so far
+have exercised that marker on C0.

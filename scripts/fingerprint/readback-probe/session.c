@@ -224,7 +224,7 @@ static int collect_image(struct link *io, int irq, bool *plain) {
             envelopes++ < 8)
           printf("capture_envelope=tag:%02x,len:%zu,parcel:%u,app_record:%s\n",
                  b[0], outer, parcels, b[4] == 0x17 ? "yes" : "no");
-        if ((capture_acks & 1) && b[0] == 0xc0 && outer == IMAGE_C0_BODY &&
+        if ((capture_acks & 1) && b[0] == 0xc0 && outer == IMAGE_BODY &&
             !memcmp(b + 4, "\x20\x0a\x1e\x00", 4)) {
           expected = outer;
           *plain = true;
@@ -311,7 +311,7 @@ static int report_tls_state(struct link *io) {
 
 /* The first eight bytes are image metadata. The reference packs four
  * 12-bit samples into each six-byte group. Report only global statistics. */
-static void report_plain_image(const uint8_t bytes[IMAGE_C0_BODY]) {
+static void report_plain_image(const uint8_t bytes[IMAGE_BODY]) {
   unsigned int low = 4095, high = 0;
   uint64_t sum = 0, squares = 0;
   for (size_t i = 8; i < IMAGE_PLAINTEXT; i += 6) {
@@ -336,7 +336,7 @@ static void report_plain_image(const uint8_t bytes[IMAGE_C0_BODY]) {
   /* OEM generic message validation accepts 0x88 as an explicit skip.
    * For this image shape, five payload metadata bytes precede the pixels,
    * then four pixel CRC bytes precede the generic message trailer. */
-  printf("capture_plain_trailer=%s\n", bytes[IMAGE_C0_BODY - 1] == 0x88
+  printf("capture_plain_trailer=%s\n", bytes[IMAGE_BODY - 1] == 0x88
                                            ? "oem_checksum_skipped"
                                            : "not_fixed_88");
 }
@@ -379,23 +379,20 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls,
           : collect_image(io, irq, &plain);
   close(irq);
   if (plain) {
-    /* The outer length is body length; its tag is not the inner opcode. */
-    uint8_t sum = (uint8_t)(IMAGE_C0_BODY & 0xff) + (IMAGE_C0_BODY >> 8);
-    for (size_t i = 0; i < io->length; i++)
-      sum += io->input[i];
-    bool skipped = !ret && io->input[IMAGE_C0_BODY - 1] == 0x88;
-    bool pixels_ok = !ret && c0_pixel_crc_valid(io->input, io->length);
+    bool skipped = !ret && io->input[IMAGE_BODY - 1] == 0x88;
+    bool checksum_ok = !ret && image_checksum_valid(io->input, io->length);
+    bool pixels_ok = !ret && image_pixel_crc_valid(io->input, io->length);
     if (!ret)
       printf("capture_pixel_crc=%s\n", pixels_ok ? "match" : "mismatch");
     if (pixels_ok)
       report_plain_image(io->input);
-    bool valid = pixels_ok && (skipped || sum == 0xaa);
+    bool valid = pixels_ok && checksum_ok;
     if (valid && pixels)
       unpack_pixels(io->input + IMAGE_PIXEL_OFFSET, pixels);
     mbedtls_platform_zeroize(io->input, sizeof(io->input));
-    printf("capture_plain_checksum=%s\n", skipped               ? "skipped"
-                                          : !ret && sum == 0xaa ? "valid"
-                                                                : "unverified");
+    printf("capture_plain_checksum=%s\n", skipped       ? "skipped"
+                                          : checksum_ok ? "valid"
+                                                        : "unverified");
     puts(ret     ? "result=capture_plain_frame_incomplete"
          : valid ? "result=capture_plain_crc_valid"
                  : "result=capture_plain_integrity_failed");
@@ -405,11 +402,14 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls,
     puts("result=capture_record_unavailable");
     return -1;
   }
-  uint8_t image[IMAGE_PLAINTEXT];
+  /* The OEM passes decrypted B0 payloads to the same inner command
+   * dispatcher as C0. The inner 0x1e0a length includes the trailers. */
+  uint8_t image[IMAGE_BODY];
   ret = mbedtls_ssl_read(tls, image, sizeof(image));
-  bool valid = ret == IMAGE_PLAINTEXT &&
-               !memcmp(image, "\x20\x0a\x1e\x00", 4) &&
-               mbedtls_ssl_get_bytes_avail(tls) == 0;
+  bool valid = ret == IMAGE_BODY && !memcmp(image, "\x20\x0a\x1e\x00", 4) &&
+               mbedtls_ssl_get_bytes_avail(tls) == 0 &&
+               image_checksum_valid(image, sizeof(image)) &&
+               image_pixel_crc_valid(image, sizeof(image));
   if (valid && pixels)
     unpack_pixels(image + IMAGE_PIXEL_OFFSET, pixels);
   mbedtls_platform_zeroize(image, sizeof(image));
