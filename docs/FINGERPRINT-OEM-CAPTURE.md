@@ -46,3 +46,9 @@ and aggregate pixel statistics only. Compare one untouched and one touched
 capture. No frames, pixels, templates, or keys are saved by this diagnostic.
 Neither checksum provides cryptographic authentication, and login remains
 out of scope for C0 captures.
+
+Neither v12 run reached the integrity check: the untouched run failed to get
+the second mode reply, and the touched run got the delayed `82` response but
+no image ACK. V13 drops ImageBase for this diagnostic. The bare image request
+already produced the target C0 frame on v7, so this avoids making the integrity
+comparison depend on unrelated navigation and mode replies.
