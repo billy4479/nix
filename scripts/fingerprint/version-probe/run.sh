@@ -37,7 +37,7 @@ if [[ $kind == provision ]]; then
     exit 1
   fi
   probe_args=(--replace-psk)
-elif [[ $kind == readback && $# == 1 && ($1 == --check-hash || $1 == --check-clienthello || $1 == --verify-tls || $1 == --capture-one || $1 == --compare || $1 == --identify) ]]; then
+elif [[ $kind == readback && $# == 1 && ($1 == --check-hash || $1 == --check-clienthello || $1 == --verify-tls || $1 == --capture-one || $1 == --compare || $1 == --identify || $1 == --calibration) ]]; then
   probe_args=("$1")
 elif [[ $# != 0 ]]; then
   printf 'This read-only probe takes no arguments.\n' >&2
@@ -129,7 +129,7 @@ finish() {
     if tar -czf "$output" -C "$work" .; then saved=1; fi
   fi
   if [[ $saved == 1 ]] && chown --no-dereference "$SUDO_UID:$SUDO_GID" "$output" && chmod 600 "$output"; then
-    grep -E '^(firmware|profile|result|ack_seen|valid_frames|rejected_frames|userspace_gpio_requests|mcu_state|mcu_tls_connected|mcu_locked|key_hash|key_hash_status|wrapped_key|wrapped_key_status|existing_hash|hash_status|hash_frames|hash_rejected|hash_foreign|hash_ack|hash_retry|tls_start_ack|tls_clienthello|tls_records_sent|tls_records_received|tls_error|capture_irq_input|capture_parcels|capture_polls|capture_edges|capture_control|capture_control_frames|capture_app_headers|capture_matching_lengths|capture_first_app|capture_image_ack|capture_arm_ack|capture_mode_ack|capture_mode_ready|capture_nav_parcels|capture_setup_parcels|capture_envelope|capture_large_envelopes|capture_plain_checksum|capture_pixel_summary|capture_pixel_crc|capture_plain_trailer|capture_mcu_tls|capture_mcu_tls_flag|capture_record_bytes|capture_tls_read|compare_range|reference_range|reference_background_range|chip_id|tls_cleanup_sent|observed_hash|new_key|write_ack|write_completion|write_status|write_fragments|payload_bytes)=' "$work/probe.log"
+    grep -E '^(firmware|profile|result|ack_seen|valid_frames|rejected_frames|userspace_gpio_requests|mcu_state|mcu_tls_connected|mcu_locked|key_hash|key_hash_status|wrapped_key|wrapped_key_status|existing_hash|hash_status|hash_frames|hash_rejected|hash_foreign|hash_ack|hash_retry|tls_start_ack|tls_clienthello|tls_records_sent|tls_records_received|tls_error|capture_irq_input|capture_parcels|capture_polls|capture_edges|capture_control|capture_control_frames|capture_app_headers|capture_matching_lengths|capture_first_app|capture_image_ack|capture_arm_ack|capture_mode_ack|capture_mode_ready|capture_nav_parcels|capture_setup_parcels|capture_envelope|capture_large_envelopes|capture_plain_checksum|capture_pixel_summary|capture_pixel_crc|capture_plain_trailer|capture_mcu_tls|capture_mcu_tls_flag|capture_record_bytes|capture_tls_read|compare_range|reference_range|reference_background_range|chip_id|otp_ack|otp_length|otp_tcode|otp_dac|tls_cleanup_sent|observed_hash|new_key|write_ack|write_completion|write_status|write_fragments|payload_bytes)=' "$work/probe.log"
     printf 'Private report saved to (do not paste/upload its contents):\n%s\n' "$output"
   else
     printf 'Could not save report; scratch data remains in %s\n' "$work" >&2
@@ -167,6 +167,8 @@ readback)
     printf 'Diagnostic only: firmware and key-hash queries, no wrapped-key request.\n'
   elif [[ ${probe_args[0]:-} == --identify ]]; then
     printf 'Reading the fingerprint chip ID from the OEM identification register.\n'
+  elif [[ ${probe_args[0]:-} == --calibration ]]; then
+    printf 'Reading the OEM calibration inputs after checking the sensor chip ID.\n'
   else
     printf 'Fixed firmware/key readback only. Sensitive replies go into a private archive.\n'
   fi

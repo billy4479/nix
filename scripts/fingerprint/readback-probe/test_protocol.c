@@ -46,6 +46,11 @@ int main(void) {
          packet[13] == 0xff);
   assert(sensor_query_packet((enum sensor_query)99, 1, 0, packet) == 0);
 
+  const uint8_t otp[] = {0xcc, 0xf2, 1, 0, 0xa0, 6, 0, 0xa6,
+                         0xa6, 3,    0, 0, 0,    1, 0, 0};
+  assert(sensor_query_packet(QUERY_OTP, 1, 0, packet) == sizeof(otp));
+  assert(!memcmp(packet, otp, sizeof(otp)));
+
   /* OEM register read, with a stale reply followed by the fresh ACK/data. */
   {
     const uint8_t chip_id[] = {0xcc, 0xf2, 1, 0, 0xa0, 9, 0,    0xa9, 0x82, 6,

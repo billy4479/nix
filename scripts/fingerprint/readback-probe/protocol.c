@@ -35,6 +35,9 @@ static void accept(struct readback_parser *p, uint8_t command,
   case QUERY_FINGER_MODE:
     expected = 0x36;
     break;
+  case QUERY_OTP:
+    expected = 0xa6;
+    break;
   case QUERY_CHIP_ID:
     expected = 0x82;
     break;
@@ -52,8 +55,8 @@ static void accept(struct readback_parser *p, uint8_t command,
   /* The mailbox may contain an older reply. Require a matching ACK first
    * for version, upload completion, and provisioning hash checks.
    */
-  if ((p->query == QUERY_CHIP_ID || expected == 0xa8 || expected == 0xe0 ||
-       p->require_ack) &&
+  if ((p->query == QUERY_CHIP_ID || p->query == QUERY_OTP || expected == 0xa8 ||
+       expected == 0xe0 || p->require_ack) &&
       !p->ack) {
     p->foreign++;
     return;

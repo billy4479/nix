@@ -93,10 +93,12 @@ static int query(int fd, FILE *raw, enum sensor_query kind, uint16_t sequence,
 }
 
 static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
-               bool handshake, bool capture, bool compare, bool identify) {
+               bool handshake, bool capture, bool compare, bool identify,
+               bool calibration) {
   if (sensor_configure(fd) != 0)
     return 1;
-  puts(identify     ? "profile=ite-20066-chip-id"
+  puts(calibration  ? "profile=ite-20066-calibration-read"
+       : identify   ? "profile=ite-20066-chip-id"
        : compare    ? "profile=ite-20066-compare-v6"
        : capture    ? "profile=ite-20066-capture-v13"
        : handshake  ? "profile=ite-20066-tls-handshake-v1"
@@ -127,14 +129,36 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     return 2;
   }
   puts("firmware=GF_ITE_EC_20066");
-  if (identify) {
-    result = query(fd, NULL, QUERY_CHIP_ID, counter, &reply);
+  if (identify || calibration) {
+    result = query(fd, NULL, QUERY_CHIP_ID, counter++, &reply);
     if (result != 0 || reply.length != 4) {
       puts("result=chip_id_unavailable");
       return result == 0 ? 2 : result;
     }
-    printf("chip_id=%02x%02x\nresult=chip_id_read\n", reply.data[2],
-           reply.data[1]);
+    unsigned int chip = (unsigned int)reply.data[2] << 8 | reply.data[1];
+    printf("chip_id=%04x\n", chip);
+    if (!calibration) {
+      puts("result=chip_id_read");
+      return 0;
+    }
+    if (chip != 0x2504) {
+      puts("result=unexpected_chip_stop");
+      return 2;
+    }
+    result = query(fd, NULL, QUERY_OTP, counter, &reply);
+    printf("otp_ack=%s\notp_length=%zu\n", reply.ack ? "yes" : "no",
+           reply.length);
+    if (result != 0 || reply.length != 64) {
+      puts("result=calibration_unavailable");
+      return result == 0 ? 2 : result;
+    }
+    /* These OEM offsets hold temperature and DAC calibration. Avoid
+     * logging the entire OTP block, which has device identifiers. */
+    printf("otp_tcode=%02x,%02x,%02x\n", reply.data[42], reply.data[43],
+           reply.data[45]);
+    printf("otp_dac=%02x,%02x,%02x,%02x\n", reply.data[46], reply.data[47],
+           reply.data[48], reply.data[49]);
+    puts("result=calibration_read");
     return 0;
   }
   if (hello_only || handshake) {
@@ -207,6 +231,7 @@ int main(int argc, char **argv) {
          "keys.\n"
          "--verify-tls tests the handshake using the existing local key.\n"
          "--identify reads the sensor chip ID.\n"
+         "--calibration reads the OEM calibration inputs for chip 2504.\n"
          "Requires a private output directory. No GPIO requests, reset, "
          "configuration,\n"
          "enrollment, key upload or fallback. --capture-one uses IRQ input\n"
@@ -216,11 +241,13 @@ int main(int argc, char **argv) {
   }
   bool hash_only = argc == 3 && !strcmp(argv[1], "--check-hash");
   bool hello_only = argc == 3 && !strcmp(argv[1], "--check-clienthello");
+  bool calibration = argc == 3 && !strcmp(argv[1], "--calibration");
   bool identify = argc == 3 && !strcmp(argv[1], "--identify");
   bool compare = argc == 3 && !strcmp(argv[1], "--compare");
   bool capture = compare || (argc == 3 && !strcmp(argv[1], "--capture-one"));
   bool handshake = capture || (argc == 3 && !strcmp(argv[1], "--verify-tls"));
-  if (argc != 2 && !hash_only && !hello_only && !handshake && !identify) {
+  if (argc != 2 && !hash_only && !hello_only && !handshake && !identify &&
+      !calibration) {
     fprintf(stderr, "Use the reviewed run.sh as sudo\n");
     return 1;
   }
@@ -236,7 +263,7 @@ int main(int argc, char **argv) {
     return 1;
   }
   FILE *raw = NULL;
-  if (!capture && !identify) {
+  if (!capture && !identify && !calibration) {
     int raw_fd = private_file("raw-spi.txt");
     if (raw_fd < 0) {
       perror("create private raw log");
@@ -252,7 +279,7 @@ int main(int argc, char **argv) {
   int fd = sensor_open(argv[argc == 3 ? 2 : 1]);
   int result = fd < 0 ? 1
                       : run(fd, raw, hash_only, hello_only, handshake, capture,
-                            compare, identify);
+                            compare, identify, calibration);
   if (fd >= 0)
     close(fd);
   if (raw && fclose(raw) != 0)

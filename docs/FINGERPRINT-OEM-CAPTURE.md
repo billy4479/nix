@@ -194,3 +194,26 @@ that image pixel by pixel in memory before running the same community
 preprocessing and matching, and reports both passes on the same touched
 frames. This tests whether background correction helps across placements
 without changing sensor configuration.
+
+V6 captured the eight touched frames and one untouched frame with valid CRCs
+and clean teardown. Without background subtraction the lowest same-finger
+score was 2 and the highest different-finger score was 3. With subtraction
+they were 2 and 4. The untouched mean was 2717, compared with 1560 to 1761
+for touched frames. A bare untouched frame does not correct the matching
+failure on this batch.
+
+The OEM's 214-byte configuration overlap with the reference is explained
+in part by per-sensor calibration. The differing typed entries are
+`0x005c`, `0x0220`, `0x0236`, `0x0238`, `0x023a`, and `0x0082`.
+The ChicagoHS initializer adjusts temperature and finger-detection
+thresholds in `0x02afa0` and DAC values in `0x02bd98`. The table
+editor at `0x01564c` recomputes the last two bytes using `0x0155e0`:
+the little-endian word sum across the completed 224 bytes is `0x5a5b`.
+The reference configuration satisfies this checksum.
+
+`--calibration` verifies chip ID `2504` before reading the one-time
+programmed calibration block. The OEM initialization invokes
+`0x0668f0` for this read, sending `A6` with two zero bytes. The
+reply must follow a fresh ACK and have the profile's 64-byte length.
+The diagnostic reports only temperature and DAC inputs, omitting the
+rest of the block. The read does not apply the configuration.
