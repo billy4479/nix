@@ -14,6 +14,7 @@
   makeWrapper,
   autoPatchelfHook,
   vulkan-loader,
+  chromium,
   gitMinimal,
   gh,
   writeShellScript,
@@ -80,6 +81,18 @@ stdenv.mkDerivation (finalAttrs: {
 
   postPatch = # sh
     ''
+      # Use a Nix-built browser so preview works without an FHS loader.
+      substituteInPlace apps/server/src/preview/PreviewBrowser.ts \
+        --replace-fail 'const config = yield* ServerConfig.ServerConfig;' \
+        'const env = yield* HostProcess.Environment;' \
+        --replace-fail 'return yield* makePreviewBrowser({ baseDir: config.baseDir });' \
+        'const executable = env.T3CODE_PREVIEW_BROWSER_EXECUTABLE ??
+          "${lib.getExe (chromium.override { commandLineArgs = "--disable-setuid-sandbox"; })}";
+        return PreviewBrowser.of({ executable: Effect.succeed(executable), installed: Effect.succeedSome(executable) });' \
+        --replace-fail 'import * as ServerConfig from "../config.ts";' ""
+      substituteInPlace apps/server/src/preview/ServerBrowser.ts \
+        --replace-fail 'version: PreviewBrowser.VERSION, platform:' 'version: "${chromium.version}", platform:'
+
       mkdir -p .generated/third-party-licenses/spdx/v3.28.0
       cp ${spdx-license-list-data.json}/json/details/*.json \
         .generated/third-party-licenses/spdx/v3.28.0/

@@ -14,7 +14,9 @@ nix run .#t3code -- --no-browser --host 127.0.0.1 --port 3773
 
 Node.js, Git and GitHub CLI are provided by the package. Provider executables
 and other external tools come from the caller's `PATH`, so you can supply them
-in your own wrapper. No coding agent or browser is installed automatically.
+in your own wrapper. HTML rendering and server browser previews use Nix-packaged
+Chromium. Set `T3CODE_PREVIEW_BROWSER_EXECUTABLE` in the server environment to
+use a different Chromium executable or wrapper.
 
 Run the web-server and native-terminal check with `nix build .#t3code.tests.web`.
 

@@ -216,6 +216,7 @@ in
         XDG_DATA_HOME = "${home}/.local/share";
         XDG_STATE_HOME = "${home}/.local/state";
         PI_CODING_AGENT_DIR = "${home}/.pi/agent";
+        T3CODE_PREVIEW_BROWSER_EXECUTABLE = "${lib.getExe development.chromium}";
         AGENTUP_URL = "https://agent-up.${domain}";
         SEARXNG_BASE_URL = "https://searxng.${domain}";
         SEARXNG_SAFE_SEARCH = "0";
