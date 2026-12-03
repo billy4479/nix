@@ -238,3 +238,10 @@ matching register responses without observing the fresh ACK required by the
 chip preflight. The standalone calibration read had worked without sending
 D5 first. The follow-up reads chip ID and OTP in that same order, then
 ends the prior session before downloading the configuration.
+
+The reordered run read the chip and calibration, passed both local integrity
+checks and got a fresh ACK for the download. It stopped before capture
+because the completion did not match the probe's one-byte success rule.
+The OEM dispatcher at `0x0612d7` checks the first response byte and has no
+one-byte length requirement. The follow-up logs the received length and
+first byte, and requires a nonempty response beginning with `01`.

@@ -188,8 +188,13 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
       return 1;
     }
     result = collect_reply(fd, NULL, QUERY_CONFIGURATION, &reply);
-    printf("configuration_ack=%s\n", reply.ack ? "yes" : "no");
-    if (result != 0 || reply.length != 1 || reply.data[0] != 1) {
+    printf("configuration_ack=%s\nconfiguration_reply_length=%zu\n",
+           reply.ack ? "yes" : "no", reply.length);
+    if (reply.length)
+      printf("configuration_status=%u\n", reply.data[0]);
+    /* The OEM completion handler checks the first byte and ignores any
+     * remaining payload. Some firmware includes additional fields. */
+    if (result != 0 || !reply.length || reply.data[0] != 1) {
       puts("result=configuration_unconfirmed");
       return result == 0 ? 2 : result;
     }
