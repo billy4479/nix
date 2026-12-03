@@ -31,6 +31,7 @@ public_labels = {
     "mc-runner",
     "opencloud",
     "quote-bot",
+    "s",
 }
 seen_admin_names = set()
 assert "map $server_name $backend {" in vhosts
