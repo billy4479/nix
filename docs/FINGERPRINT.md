@@ -1,55 +1,33 @@
 # Portatilo fingerprint reader: investigation
 
-## Conclusion
+## Current status
 
-**Windows is not intrinsically required to generate the key material.** The
-GXFP5120 Windows driver generates a random 32-byte key and provisions it into the
-sensor. Its sensor-side key wrapper has been reproduced on Linux and compared
-byte for byte with the original Windows machine code.
+**Linux can provision the reader, authenticate a TLS session, and capture
+fingerprint images. Reliable matching and fingerprint login are not ready.**
 
-**The reader now answers Linux queries; scanning/authentication remain unverified.**
-A subsequent user-run probe obtained a checksum-valid ACK and firmware reply:
-`GF_ITE_EC_20066`. No provisioning writes, firmware updates, scans or authentication
-changes have been made. Acceptance of a new key remains untested; no actual
-device key was obtained or generated.
-
-The first key-discovery run returned a valid 32-byte hash, despite its initial
-`hash_unavailable` result: the parser incorrectly required the hash selector to
-be echoed instead of accepting the stored-object tag. Original-driver emulation
-and private capture replay confirmed the fix. No wrapped-key read was attempted.
-
-The user then ran the [corrected v2 readback probe](../scripts/fingerprint/readback-probe/README.md).
-It collected the hash and attempted key readback, but the key-read ACK was
-followed by the same 32-byte digest, not a key wrapper. Cleanup succeeded; no
-usable PSK was recovered. Do not repeat these same queries hoping for a key.
-
-Linux-only replacement with a new key is a possible next route, requiring
-separate explicit approval for persistent writes. The old key has not been
-backed up, and firmware acceptance/rollback are unproven. Further offline
-analysis remains an alternative. Keep password authentication throughout.
-
-**Follow-up:** [the official upload path](FINGERPRINT-UPLOAD.md) has since been
-traced through original-driver emulation down to individual SPI buffers, with
-mocked acknowledgements, completion replies, and hash readback. This adds a
-verified host-side packet specification, not evidence of real MCU acceptance.
-
-### Offline provisioning prototype
-
-The one-shot prototype has been restored from Git checkpoint `9a1e01e` and
-updated in [`scripts/fingerprint/provision-probe/`](../scripts/fingerprint/provision-probe/README.md).
-It is not installed on portatilo. Read-only SSH inspection confirmed that the
-sensor is still unbound, fprintd is not installed, and `/var/lib` is on the
-laptop's encrypted ext4 volume.
-
-The prototype no longer relies on `/tmp` or report export to retain the new
-key. It creates a root-only file under `/var/lib`, synchronizes the file and
-its directory before the upload, and refuses to overwrite an existing path or
-proceed on a storage error. Mock tests inject write and synchronization
-failures and interrupt the process at the first upload; they check that no
-upload is attempted on storage failure and that the retained key blocks a retry.
-This is not a real power-loss test or a rollback mechanism. No probe was run on
-hardware for this change. A live write still needs separate approval; a matching
-digest would not prove that the encrypted session or fingerprint capture works.
+- **Provisioning:** `GF_ITE_EC_20066` returned only the existing key's digest,
+  not a usable wrapped key. The user ran the one-shot Linux replacement. The
+  sensor acknowledged the upload and returned the expected new digest. Keep
+  the root-only key at `/var/lib/fingerprint-gxfp5120.psk`; it was synced to
+  encrypted disk before the write. The original key was not recovered, so
+  there is no known rollback. **Do not reprovision.** See the
+  [OEM upload trace](FINGERPRINT-UPLOAD.md) and [live results](FINGERPRINT-HARDWARE.md).
+- **Session and capture:** the sensor completed TLS 1.2 PSK with mbed TLS on
+  real hardware. Subsequent capture probes restarted the volatile session
+  without rebooting. The image request returns a `C0` frame outside TLS, even
+  when the MCU reports TLS active. The OEM driver has a separate `C0` path;
+  what selects `C0` versus TLS-wrapped images on this unit remains unknown.
+  The pixel CRC validates transport integrity, not image authenticity. See the
+  [OEM capture trace and measurements](FINGERPRINT-OEM-CAPTURE.md).
+- **Matching:** all eight captures in the latest two-finger test passed CRC.
+  The weakest same-finger score was **0.1205**, below the strongest
+  different-finger score of **0.6495**. Removing row/column offsets changed
+  those scores to **0.1664** and **0.6720**, respectively. Neither variant
+  separates the batch. The earlier **0.9989** score without lifting the finger
+  establishes repeatability within one hold, not identity across placements.
+- **Deployment:** the probes leave the sensor unbound. No firmware was flashed,
+  no fingerprint templates were enrolled, and fprintd/PAM were not enabled.
+  Comparison images stay in memory; collect only aggregate results over SSH.
 
 ## Hardware actually observed
 
@@ -294,30 +272,18 @@ public keys or firmware. They must not be run as harmless detection tools.
 GXFP51A0 examples use yet another MCU/firmware path and are not evidence that
 portatilo has the same firmware or key length.
 
-## What remains and a safe order of work
+## What remains
 
-1. **Identify without provisioning.** Decode the laptop's ACPI resources to
-   establish GPIO/polarity; bind only the sensor to spidev; request its firmware
-   version and status with an explicit no-persistent-write command allowlist.
-   Even these live protocol exchanges are a separate step from this offline
-   investigation and require privileged device access.
-2. **Readback tried.** The reviewed query returned a digest rather than the
-   usable key wrapper. Do not repeat it; the old key is not backed up.
-3. **Provision only if needed.** Adapt the proven wrapper to the ITE transport,
-   use a unique cryptographically random key, back up readable state, validate
-   replies, then prove a TLS session. Do not flash firmware or use `/dev/mem`.
-   Persistence, retry behavior, recovery after interrupted writes, and Windows
-   interoperability still need explicit testing.
-4. **Capture before authentication.** Obtain a frame and validate calibration,
-   finger-present behavior, repeated captures, reboot, and suspend/resume.
-5. **Package for NixOS.** Patch libfprint, bind by ACPI identity, allow only the
-   actual SPI/GPIO nodes in fprintd, and keep keys in private runtime state, never
-   Git or the world-readable Nix store. Deployment remains the user's task.
-6. **Harden and evaluate before PAM.** Fix transport authentication checks,
-   confirm fail-closed error handling, and measure genuine/other-finger behavior.
-   Keep password fallback and treat biometric templates as sensitive data.
-
-**Practical assessment:** the cryptographic construction is no longer a blocker.
-Transport and device-specific acceptance remain the bring-up risk. Reliable,
-security-reviewed fingerprint login is a later milestone, not something this
-offline result establishes.
+1. **Compare matchers on the same frames.** Test the community driver's
+   feature matcher and preprocessing alongside the current metric on fresh,
+   in-memory captures. Check whether it separates repositioned fingers rather
+   than matching fixed sensor artifacts. Do not tune a threshold on the failed
+   batch or interpret overlapping pair scores as independent error-rate trials.
+2. **Resolve image authenticity separately.** Determine whether the OEM setup
+   enables authenticated image delivery on this firmware. A verified TLS
+   handshake followed by a CRC-valid `C0` frame is not authenticated capture.
+3. **Validate and package before PAM.** Measure matching across placements
+   and sessions, check suspend/resume and fail-closed behavior, and integrate
+   only after those checks. Bind by ACPI identity, restrict SPI/GPIO access,
+   keep keys and templates out of Git and the Nix store, and retain password
+   fallback.
