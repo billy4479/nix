@@ -353,6 +353,12 @@ command and bounded mailbox polling while waiting for the image header. Once a
 record starts, the remaining parcels are read only on interrupt. No raw image
 data is logged.
 
+V3 saw 32 interrupt events and 191 fallback polls, but did not identify an
+image record. V4 waits for interrupts first and disables fallback polling as
+soon as an edge is seen, to avoid reading a parcel before handling its edge.
+It reports only frame types and lengths to distinguish a framing mismatch from
+an absent image response; it does not log payload bytes.
+
 ## Consequences for bring-up
 
 - The declared mode-0/10 MHz ITE transport now has a successful live version

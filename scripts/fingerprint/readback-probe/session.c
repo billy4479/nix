@@ -157,7 +157,10 @@ static int image_irq(void) {
 /* Validate envelope and record lengths, then let TLS verify the record. */
 static int collect_image(struct link *io, int irq) {
   size_t expected = 0;
-  unsigned int parcels = 0, polls = 0;
+  unsigned int parcels = 0, polls = 0, edges = 0;
+  unsigned int control = 0, app = 0, matching_lengths = 0;
+  size_t first_app_outer = 0, first_app_inner = 0;
+  unsigned int first_app_version = 0;
   while (!expired(io) && parcels < 256) {
     struct pollfd p = {.fd = irq, .events = POLLIN};
     int ready = poll(&p, 1, 25);
@@ -168,8 +171,10 @@ static int collect_image(struct link *io, int irq) {
       if (ready < 0 || !(p.revents & POLLIN) ||
           read(irq, &event, sizeof(event)) != sizeof(event))
         return -1;
-    } else if (io->length) {
-      /* Do not insert speculative polls into an in-progress image. */
+      edges++;
+    } else if (io->length || edges || sensor_milliseconds() - io->start < 500) {
+      /* Prefer IRQs. Once they start, a speculative read could dequeue
+       * a parcel before its IRQ is handled. */
       continue;
     } else {
       polls++;
@@ -184,9 +189,31 @@ static int collect_image(struct link *io, int irq) {
         const uint8_t *b = window + start;
         size_t outer = (size_t)b[1] | (size_t)b[2] << 8;
         size_t inner = 5 + ((size_t)b[7] << 8 | b[8]);
-        if (b[0] == 0xb0 && (uint8_t)(b[0] + b[1] + b[2]) == b[3] &&
-            b[4] == 0x17 && b[5] == 3 && b[6] <= 3 && outer == inner &&
-            outer >= IMAGE_PLAINTEXT && outer <= IMAGE_RECORD) {
+        if ((uint8_t)(b[0] + b[1] + b[2]) != b[3])
+          continue;
+        if (b[0] == 0xa0 && outer >= 4 && outer <= sizeof(window) - start - 4) {
+          const uint8_t *body = b + 4;
+          uint8_t sum = 0;
+          for (size_t j = 0; j < outer; j++)
+            sum += body[j];
+          if (sum == 0xaa && (size_t)(body[1] | body[2] << 8) + 3 == outer) {
+            control++;
+            if (control <= 8)
+              printf("capture_control=opcode:%02x,len:%zu\n", body[0], outer);
+          }
+        }
+        if (b[0] != 0xb0 || b[4] != 0x17 || b[5] != 3 || b[6] > 3)
+          continue;
+        if (!app) {
+          first_app_outer = outer;
+          first_app_inner = inner;
+          first_app_version = b[6];
+        }
+        app++;
+        if (outer == inner)
+          matching_lengths++;
+        if (outer == inner && outer >= IMAGE_PLAINTEXT &&
+            outer <= IMAGE_RECORD) {
           expected = outer;
           break;
         }
@@ -203,8 +230,13 @@ static int collect_image(struct link *io, int irq) {
     if (io->length == expected)
       break;
   }
-  printf("capture_parcels=%u\ncapture_polls=%u\ncapture_record_bytes=%zu\n",
-         parcels, polls, io->length);
+  printf("capture_parcels=%u\ncapture_polls=%u\ncapture_edges=%u\n"
+         "capture_control_frames=%u\ncapture_app_headers=%u\n"
+         "capture_matching_lengths=%u\ncapture_record_bytes=%zu\n",
+         parcels, polls, edges, control, app, matching_lengths, io->length);
+  if (app)
+    printf("capture_first_app=outer:%zu,tls:%zu,version:3.%u\n",
+           first_app_outer, first_app_inner, first_app_version);
   return expected && io->length == expected ? 0 : -1;
 }
 
