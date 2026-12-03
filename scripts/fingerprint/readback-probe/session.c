@@ -21,7 +21,7 @@
 #define KEY_PATH "/var/lib/fingerprint-gxfp5120.psk"
 #endif
 
-enum { IMAGE_RECORD = 9216, IMAGE_PLAINTEXT = 7688 };
+enum { IMAGE_RECORD = 9216, IMAGE_PLAINTEXT = 7688, IMAGE_C0_BODY = 7693 };
 
 struct link {
   int fd;
@@ -154,8 +154,9 @@ static int image_irq(void) {
   return ret < 0 ? -1 : req.fd;
 }
 
-/* Validate envelope and record lengths, then let TLS verify the record. */
-static int collect_image(struct link *io, int irq) {
+/* Assemble one TLS record or the reference driver's plaintext C0 frame.
+ * Plain frames are diagnostic only and never passed to the TLS reader. */
+static int collect_image(struct link *io, int irq, bool *plain) {
   size_t expected = 0;
   unsigned int parcels = 0, polls = 0, edges = 0;
   unsigned int control = 0, app = 0, matching_lengths = 0;
@@ -215,6 +216,12 @@ static int collect_image(struct link *io, int irq) {
             envelopes++ < 8)
           printf("capture_envelope=tag:%02x,len:%zu,parcel:%u,app_record:%s\n",
                  b[0], outer, parcels, b[4] == 0x17 ? "yes" : "no");
+        if (image_ack && b[0] == 0xc0 && outer == IMAGE_C0_BODY &&
+            !memcmp(b + 4, "\x20\x0a\x1e\x00", 4)) {
+          expected = outer;
+          *plain = true;
+          break;
+        }
         if (b[4] != 0x17 || b[5] != 3 || b[6] > 3)
           continue;
         if (!app) {
@@ -279,11 +286,23 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
       0,    1,    0,       0x86,         0,    0};
   io->start = sensor_milliseconds();
   io->length = io->consumed = 0;
+  bool plain = false;
   int ret =
       io->start < 0 || sensor_write_fragment(io->fd, cmd, sizeof(cmd)) != 0
           ? -1
-          : collect_image(io, irq);
+          : collect_image(io, irq, &plain);
   close(irq);
+  if (plain) {
+    uint8_t sum = 0;
+    for (size_t i = 0; i < io->length; i++)
+      sum += io->input[i];
+    mbedtls_platform_zeroize(io->input, sizeof(io->input));
+    printf("capture_plain_checksum=%s\n",
+           !ret && sum == 0xaa ? "valid" : "unverified");
+    puts(ret ? "result=capture_plain_frame_incomplete"
+             : "result=capture_plain_frame_received");
+    return ret;
+  }
   if (ret) {
     puts("result=capture_record_unavailable");
     return -1;

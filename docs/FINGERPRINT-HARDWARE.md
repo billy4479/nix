@@ -363,7 +363,12 @@ V4 received exactly 32 interrupt-driven parcels with no fallback reads, but
 found only one control frame and no matching image header. V5 checks whether
 that control frame acknowledges the image command, recognizes a header split
 across two parcels, and reports large B0/C0 envelope metadata even when the
-inner record cannot be recognized. Image data still must pass TLS verification.
+inner record cannot be recognized. V5 confirmed an image-command ACK followed
+by a C0 envelope with a 7693-byte body, matching the reference's plaintext
+image format, not a TLS record. V6 attempts to assemble that specific frame
+in memory after the ACK, checks its image header and reports the body checksum
+separately. Plaintext is diagnostic only and is never accepted for matching or
+login, even if its checksum matches. No pixels are saved.
 
 ## Consequences for bring-up
 
