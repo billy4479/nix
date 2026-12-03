@@ -160,7 +160,10 @@ static int collect_image(struct link *io, int irq) {
   unsigned int parcels = 0, polls = 0, edges = 0;
   unsigned int control = 0, app = 0, matching_lengths = 0;
   size_t first_app_outer = 0, first_app_inner = 0;
-  unsigned int first_app_version = 0;
+  unsigned int first_app_version = 0, envelopes = 0;
+  bool image_ack = false;
+  uint8_t input[8 + 256];
+  size_t carry = 0;
   while (!expired(io) && parcels < 256) {
     struct pollfd p = {.fd = irq, .events = POLLIN};
     int ready = poll(&p, 1, 25);
@@ -179,30 +182,40 @@ static int collect_image(struct link *io, int irq) {
     } else {
       polls++;
     }
-    uint8_t status[4], window[256];
-    if (sensor_read_mailbox(io->fd, status, window) != 0)
+    uint8_t status[4];
+    if (sensor_read_mailbox(io->fd, status, input + carry) != 0)
       return -1;
+    size_t available = carry + 256;
     parcels++;
     size_t start = 0;
     if (!io->length) {
-      for (; start + 9 <= sizeof(window); start++) {
-        const uint8_t *b = window + start;
+      for (; start + 9 <= available; start++) {
+        const uint8_t *b = input + start;
         size_t outer = (size_t)b[1] | (size_t)b[2] << 8;
         size_t inner = 5 + ((size_t)b[7] << 8 | b[8]);
         if ((uint8_t)(b[0] + b[1] + b[2]) != b[3])
           continue;
-        if (b[0] == 0xa0 && outer >= 4 && outer <= sizeof(window) - start - 4) {
+        if (b[0] == 0xa0 && outer >= 4 && outer <= available - start - 4) {
           const uint8_t *body = b + 4;
           uint8_t sum = 0;
           for (size_t j = 0; j < outer; j++)
             sum += body[j];
           if (sum == 0xaa && (size_t)(body[1] | body[2] << 8) + 3 == outer) {
             control++;
+            if (body[0] == 0xb0 && outer == 6 && body[3] == 0x20 &&
+                (body[4] & 1))
+              image_ack = true;
             if (control <= 8)
               printf("capture_control=opcode:%02x,len:%zu\n", body[0], outer);
           }
         }
-        if (b[0] != 0xb0 || b[4] != 0x17 || b[5] != 3 || b[6] > 3)
+        if (b[0] != 0xb0 && b[0] != 0xc0)
+          continue;
+        if (outer >= IMAGE_PLAINTEXT && outer <= IMAGE_RECORD &&
+            envelopes++ < 8)
+          printf("capture_envelope=tag:%02x,len:%zu,parcel:%u,app_record:%s\n",
+                 b[0], outer, parcels, b[4] == 0x17 ? "yes" : "no");
+        if (b[4] != 0x17 || b[5] != 3 || b[6] > 3)
           continue;
         if (!app) {
           first_app_outer = outer;
@@ -218,14 +231,18 @@ static int collect_image(struct link *io, int irq) {
           break;
         }
       }
-      if (!expected)
+      if (!expected) {
+        carry = sizeof(input) - 256;
+        memmove(input, input + available - carry, carry);
         continue;
+      }
       start += 4;
     }
-    size_t n = sizeof(window) - start;
+    carry = 0;
+    size_t n = available - start;
     if (n > expected - io->length)
       n = expected - io->length;
-    memcpy(io->input + io->length, window + start, n);
+    memcpy(io->input + io->length, input + start, n);
     io->length += n;
     if (io->length == expected)
       break;
@@ -234,6 +251,8 @@ static int collect_image(struct link *io, int irq) {
          "capture_control_frames=%u\ncapture_app_headers=%u\n"
          "capture_matching_lengths=%u\ncapture_record_bytes=%zu\n",
          parcels, polls, edges, control, app, matching_lengths, io->length);
+  printf("capture_image_ack=%s\ncapture_large_envelopes=%u\n",
+         image_ack ? "yes" : "no", envelopes);
   if (app)
     printf("capture_first_app=outer:%zu,tls:%zu,version:3.%u\n",
            first_app_outer, first_app_inner, first_app_version);

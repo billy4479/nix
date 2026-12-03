@@ -359,6 +359,12 @@ soon as an edge is seen, to avoid reading a parcel before handling its edge.
 It reports only frame types and lengths to distinguish a framing mismatch from
 an absent image response; it does not log payload bytes.
 
+V4 received exactly 32 interrupt-driven parcels with no fallback reads, but
+found only one control frame and no matching image header. V5 checks whether
+that control frame acknowledges the image command, recognizes a header split
+across two parcels, and reports large B0/C0 envelope metadata even when the
+inner record cannot be recognized. Image data still must pass TLS verification.
+
 ## Consequences for bring-up
 
 - The declared mode-0/10 MHz ITE transport now has a successful live version
