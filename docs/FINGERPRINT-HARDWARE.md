@@ -377,6 +377,11 @@ AF state query using the live monotonic timestamp and the reference checksum
 convention. It reports whether the MCU itself says TLS is active, then tries
 the same capture. It still requires mbed TLS to verify any TLS image record.
 
+V7 confirmed that the MCU reports TLS active, yet the bare image request
+still produces C0 rather than TLS application data. V8 tries the reference
+per-press sequence (34 arm, 36 finger mode, then 20 image) with its volatile
+mode settings only. It reports the three command ACKs independently.
+
 ## Consequences for bring-up
 
 - The declared mode-0/10 MHz ITE transport now has a successful live version

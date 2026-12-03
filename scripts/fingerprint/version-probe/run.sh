@@ -129,7 +129,7 @@ finish() {
     if tar -czf "$output" -C "$work" .; then saved=1; fi
   fi
   if [[ $saved == 1 ]] && chown --no-dereference "$SUDO_UID:$SUDO_GID" "$output" && chmod 600 "$output"; then
-    grep -E '^(firmware|profile|result|ack_seen|valid_frames|rejected_frames|userspace_gpio_requests|mcu_state|mcu_tls_connected|mcu_locked|key_hash|key_hash_status|wrapped_key|wrapped_key_status|existing_hash|hash_status|hash_frames|hash_rejected|hash_foreign|hash_ack|hash_retry|tls_start_ack|tls_clienthello|tls_records_sent|tls_records_received|tls_error|capture_irq_input|capture_parcels|capture_polls|capture_edges|capture_control|capture_control_frames|capture_app_headers|capture_matching_lengths|capture_first_app|capture_image_ack|capture_envelope|capture_large_envelopes|capture_plain_checksum|capture_mcu_tls|capture_record_bytes|capture_tls_read|tls_cleanup_sent|observed_hash|new_key|write_ack|write_completion|write_status|write_fragments|payload_bytes)=' "$work/probe.log"
+    grep -E '^(firmware|profile|result|ack_seen|valid_frames|rejected_frames|userspace_gpio_requests|mcu_state|mcu_tls_connected|mcu_locked|key_hash|key_hash_status|wrapped_key|wrapped_key_status|existing_hash|hash_status|hash_frames|hash_rejected|hash_foreign|hash_ack|hash_retry|tls_start_ack|tls_clienthello|tls_records_sent|tls_records_received|tls_error|capture_irq_input|capture_parcels|capture_polls|capture_edges|capture_control|capture_control_frames|capture_app_headers|capture_matching_lengths|capture_first_app|capture_image_ack|capture_arm_ack|capture_mode_ack|capture_envelope|capture_large_envelopes|capture_plain_checksum|capture_mcu_tls|capture_record_bytes|capture_tls_read|tls_cleanup_sent|observed_hash|new_key|write_ack|write_completion|write_status|write_fragments|payload_bytes)=' "$work/probe.log"
     printf 'Private report saved to (do not paste/upload its contents):\n%s\n' "$output"
   else
     printf 'Could not save report; scratch data remains in %s\n' "$work" >&2
@@ -155,7 +155,7 @@ version)
   ;;
 readback)
   if [[ ${probe_args[0]:-} == --capture-one ]]; then
-    printf 'Place and hold a finger on the sensor now. Attempting one capture; no pixels saved.\n'
+    printf 'Rest a finger on the sensor now and keep it still until the probe ends. No pixels saved.\n'
     printf 'Ends the previous sensor session first. Uses GPIO input only; no key writes or enrollment.\n'
   elif [[ ${probe_args[0]:-} == --verify-tls ]]; then
     printf 'Verifying a TLS handshake with the existing local key. No scan or key replacement.\n'

@@ -163,7 +163,7 @@ static int collect_image(struct link *io, int irq, bool *plain) {
   unsigned int control = 0, app = 0, matching_lengths = 0;
   size_t first_app_outer = 0, first_app_inner = 0;
   unsigned int first_app_version = 0, envelopes = 0;
-  bool image_ack = false;
+  unsigned int capture_acks = 0;
   uint8_t input[8 + 256];
   size_t carry = 0;
   while (!expired(io) && parcels < 256) {
@@ -204,9 +204,14 @@ static int collect_image(struct link *io, int irq, bool *plain) {
             sum += body[j];
           if (sum == 0xaa && (size_t)(body[1] | body[2] << 8) + 3 == outer) {
             control++;
-            if (body[0] == 0xb0 && outer == 6 && body[3] == 0x20 &&
-                (body[4] & 1))
-              image_ack = true;
+            if (body[0] == 0xb0 && outer == 6 && (body[4] & 1)) {
+              if (body[3] == 0x20)
+                capture_acks |= 1;
+              if (body[3] == 0x34)
+                capture_acks |= 2;
+              if (body[3] == 0x36)
+                capture_acks |= 4;
+            }
             if (control <= 8)
               printf("capture_control=opcode:%02x,len:%zu\n", body[0], outer);
           }
@@ -217,7 +222,7 @@ static int collect_image(struct link *io, int irq, bool *plain) {
             envelopes++ < 8)
           printf("capture_envelope=tag:%02x,len:%zu,parcel:%u,app_record:%s\n",
                  b[0], outer, parcels, b[4] == 0x17 ? "yes" : "no");
-        if (image_ack && b[0] == 0xc0 && outer == IMAGE_C0_BODY &&
+        if ((capture_acks & 1) && b[0] == 0xc0 && outer == IMAGE_C0_BODY &&
             !memcmp(b + 4, "\x20\x0a\x1e\x00", 4)) {
           expected = outer;
           *plain = true;
@@ -259,8 +264,10 @@ static int collect_image(struct link *io, int irq, bool *plain) {
          "capture_control_frames=%u\ncapture_app_headers=%u\n"
          "capture_matching_lengths=%u\ncapture_record_bytes=%zu\n",
          parcels, polls, edges, control, app, matching_lengths, io->length);
-  printf("capture_image_ack=%s\ncapture_large_envelopes=%u\n",
-         image_ack ? "yes" : "no", envelopes);
+  printf("capture_image_ack=%s\ncapture_arm_ack=%s\ncapture_mode_ack=%s\n"
+         "capture_large_envelopes=%u\n",
+         capture_acks & 1 ? "yes" : "no", capture_acks & 2 ? "yes" : "no",
+         capture_acks & 4 ? "yes" : "no", envelopes);
   if (app)
     printf("capture_first_app=outer:%zu,tls:%zu,version:3.%u\n",
            first_app_outer, first_app_inner, first_app_version);
@@ -296,6 +303,27 @@ static int report_tls_state(struct link *io) {
   return 0;
 }
 
+/* The reference per-press path arms finger detection and selects finger
+ * mode before sending the same image request. No config upload is needed
+ * to test this sequence, and these settings are volatile. */
+static int arm_finger(struct link *io) {
+  static const uint8_t frames[][22] = {
+      {0xa0, 0x12, 0,    0xb2, 0x34, 0x0f, 0,    0x0a, 1,    0x80, 0x89,
+       0x80, 0xa7, 0x80, 0x8a, 0x80, 0x92, 0x80, 0x81, 0x80, 0x90, 0xff},
+      {0xa0, 0x12, 0,    0xb2, 0x36, 0x0f, 0,    9,    1,    0x80, 0xb0,
+       0x80, 0xc1, 0x80, 0xa7, 0x80, 0xb8, 0x80, 0xad, 0x80, 0xbe, 0x20},
+  };
+  for (size_t i = 0; i < sizeof(frames) / sizeof(frames[0]); i++) {
+    uint16_t counter = io->counter++;
+    uint8_t tx[28] = {0xcc, 0xf2, counter, counter >> 8};
+    memcpy(tx + 4, frames[i], sizeof(frames[i]));
+    if (sensor_write_fragment(io->fd, tx, sizeof(tx)) != 0)
+      return -1;
+    sensor_pause(32);
+  }
+  return 0;
+}
+
 static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
   /* The reference driver follows Finished with D4 before using the sensor. */
   if (sensor_send(io->fd, QUERY_TLS_READY, io->counter++, 0) != 0) {
@@ -314,7 +342,11 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
     return -1;
   }
   puts("capture_irq_input=279");
-  /* Reference 20 image request only. Do not send its calibration/config. */
+  if (arm_finger(io) != 0) {
+    close(irq);
+    puts("result=capture_arm_failed");
+    return -1;
+  }
   uint16_t counter = io->counter++;
   const uint8_t cmd[] = {
       0xcc, 0xf2, counter, counter >> 8, 0xa0, 6, 0, 0xa6, 0x20, 3,
