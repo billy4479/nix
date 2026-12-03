@@ -2,7 +2,7 @@
 #define _GNU_SOURCE
 #include "session.h"
 #include "../spi/transport.h"
-#include "image.h"
+#include "compare.h"
 #include "protocol.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -336,7 +336,7 @@ static void report_plain_image(const uint8_t bytes[IMAGE_C0_BODY]) {
                                            : "not_fixed_88");
 }
 
-static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
+static int prepare_capture(struct link *io) {
   /* The reference driver follows Finished with D4 before using the sensor. */
   if (sensor_send(io->fd, QUERY_TLS_READY, io->counter++, 0) != 0) {
     puts("result=capture_session_setup_failed");
@@ -348,6 +348,11 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
     return -1;
   }
   sensor_pause(100);
+  return 0;
+}
+
+static int capture_image(struct link *io, mbedtls_ssl_context *tls,
+                         uint16_t *pixels) {
   int irq = image_irq();
   if (irq < 0) {
     puts("result=capture_irq_unavailable");
@@ -379,11 +384,13 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
       printf("capture_pixel_crc=%s\n", pixels_ok ? "match" : "mismatch");
     if (pixels_ok)
       report_plain_image(io->input);
+    bool valid = pixels_ok && (skipped || sum == 0xaa);
+    if (valid && pixels)
+      unpack_pixels(io->input + IMAGE_PIXEL_OFFSET, pixels);
     mbedtls_platform_zeroize(io->input, sizeof(io->input));
     printf("capture_plain_checksum=%s\n", skipped               ? "skipped"
                                           : !ret && sum == 0xaa ? "valid"
                                                                 : "unverified");
-    bool valid = pixels_ok && (skipped || sum == 0xaa);
     puts(ret     ? "result=capture_plain_frame_incomplete"
          : valid ? "result=capture_plain_crc_valid"
                  : "result=capture_plain_integrity_failed");
@@ -398,6 +405,8 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
   bool valid = ret == IMAGE_PLAINTEXT &&
                !memcmp(image, "\x20\x0a\x1e\x00", 4) &&
                mbedtls_ssl_get_bytes_avail(tls) == 0;
+  if (valid && pixels)
+    unpack_pixels(image + IMAGE_PIXEL_OFFSET, pixels);
   mbedtls_platform_zeroize(image, sizeof(image));
   if (!valid)
     printf("capture_tls_read=%d\nresult=capture_image_unverified\n", ret);
@@ -406,8 +415,50 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
   return valid ? 0 : -1;
 }
 
+static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
+  int tty = open("/dev/tty", O_RDWR | O_CLOEXEC);
+  if (tty < 0) {
+    puts("result=compare_terminal_unavailable");
+    return -1;
+  }
+  static const char *prompts[] = {
+      "Rest a finger on the reader and press Enter with your other hand.",
+      "Lift and reposition the same finger, then press Enter.",
+      "Rest a different finger on the reader, then press Enter.",
+  };
+  uint16_t images[3][PIXEL_COUNT];
+  int ret = -1;
+  for (size_t i = 0; i < 3; i++) {
+    if (dprintf(tty, "%s\n", prompts[i]) < 0)
+      goto out;
+    char c;
+    ssize_t n;
+    do {
+      n = read(tty, &c, 1);
+    } while (n == 1 && c != '\n');
+    if (n != 1 || capture_image(io, tls, images[i]) != 0)
+      goto out;
+  }
+  double same = compare_pixels(images[0], images[1]);
+  double different_a = compare_pixels(images[0], images[2]);
+  double different_b = compare_pixels(images[1], images[2]);
+  if (same <= -1 || different_a <= -1 || different_b <= -1) {
+    puts("result=compare_insufficient_signal");
+    goto out;
+  }
+  printf(
+      "compare_same=%.4f\ncompare_different_a=%.4f\ncompare_different_b=%.4f\n",
+      same, different_a, different_b);
+  puts("result=compare_complete_no_auth_decision");
+  ret = 0;
+out:
+  close(tty);
+  mbedtls_platform_zeroize(images, sizeof(images));
+  return ret;
+}
+
 int gxfp_session(int fd, const uint8_t *hello, size_t length, bool capture,
-                 uint16_t counter) {
+                 bool compare, uint16_t counter) {
   struct link io = {
       .fd = fd, .counter = counter, .start = sensor_milliseconds()};
   if (io.start < 0 || length > 252 || !length)
@@ -452,8 +503,12 @@ int gxfp_session(int fd, const uint8_t *hello, size_t length, bool capture,
     printf("tls_error=%d\nresult=tls_handshake_failed\n", ret);
   else {
     puts("result=tls_handshake_verified");
-    if (capture)
-      ret = capture_image(&io, &tls);
+    if (capture) {
+      ret = prepare_capture(&io);
+      if (!ret)
+        ret = compare ? compare_captures(&io, &tls)
+                      : capture_image(&io, &tls, NULL);
+    }
   }
   if (capture) {
     int cleanup = sensor_send(fd, QUERY_TLS_END, io.counter, 0);

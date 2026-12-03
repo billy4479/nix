@@ -61,3 +61,10 @@ pixels even though the firmware TLS status bit was off at the preceding
 sample. The probe now requires the pixel CRC before reporting a successful
 C0 capture. This confirms working contact-sensitive acquisition and transport
 integrity, not ridge quality, matching accuracy, or cryptographic protection.
+
+The `--compare` diagnostic now takes three CRC-checked or TLS-authenticated
+samples within one session: two placements of the same finger and one of a
+different finger. It reports translation-tolerant gradient correlation scores,
+without an acceptance threshold or an authentication decision. It does not
+write pixels or templates. A single comparison cannot establish false-accept
+rates or readiness for login.

@@ -71,5 +71,5 @@ int main(int argc, char **argv) {
   uint8_t hello[252];
   size_t n = peer_record(fd, hello, sizeof(hello));
   assert(n >= 5);
-  return gxfp_session(fd, hello, n, false, 3);
+  return gxfp_session(fd, hello, n, false, false, 3);
 }
