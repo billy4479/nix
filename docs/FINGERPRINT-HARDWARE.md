@@ -390,6 +390,11 @@ mode ACK consumed during setup. V10 tests the reference's first-image
 sequence (36, 50, 36, 82, then 20) instead of its later per-press sequence.
 It waits for each mode reply and drains the navigation and setup replies
 without saving data. It does not import the reference configuration.
+V10 completed setup and returned the same C0 frame, so the first-image
+sequence alone did not switch capture to TLS. V11 reports only aggregate
+statistics from the reference 12-bit decoder and whether the trailer matches
+the fixed 0x88 marker used by some related Goodix commands. Neither result
+proves integrity. Compare untouched and touched runs without saving pixels.
 
 ## Consequences for bring-up
 

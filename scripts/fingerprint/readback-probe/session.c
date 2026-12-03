@@ -397,6 +397,35 @@ static int prepare_image_base(struct link *io, int irq) {
   return 0;
 }
 
+/* The first eight bytes are image metadata. The reference packs four
+ * 12-bit samples into each six-byte group. Report only global statistics. */
+static void report_plain_image(const uint8_t bytes[IMAGE_C0_BODY]) {
+  unsigned int low = 4095, high = 0;
+  uint64_t sum = 0, squares = 0;
+  for (size_t i = 8; i < IMAGE_PLAINTEXT; i += 6) {
+    const uint8_t *b = bytes + i;
+    unsigned int pixels[] = {
+        (b[0] & 15u) << 8 | b[1], (unsigned int)b[3] << 4 | b[0] >> 4,
+        (b[5] & 15u) << 8 | b[2], (unsigned int)b[4] << 4 | b[5] >> 4};
+    for (size_t j = 0; j < 4; j++) {
+      unsigned int p = pixels[j];
+      if (p < low)
+        low = p;
+      if (p > high)
+        high = p;
+      sum += p;
+      squares += p * p;
+    }
+  }
+  const uint64_t n = 5120;
+  printf("capture_pixel_summary=min:%u,max:%u,mean:%llu,variance:%llu\n", low,
+         high, (unsigned long long)(sum / n),
+         (unsigned long long)((n * squares - sum * sum) / (n * n)));
+  printf("capture_plain_trailer=%s\n", bytes[IMAGE_C0_BODY - 1] == 0x88
+                                           ? "fixed_88_candidate"
+                                           : "not_fixed_88");
+}
+
 static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
   /* The reference driver follows Finished with D4 before using the sensor. */
   if (sensor_send(io->fd, QUERY_TLS_READY, io->counter++, 0) != 0) {
@@ -437,6 +466,8 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
     uint8_t sum = 0;
     for (size_t i = 0; i < io->length; i++)
       sum += io->input[i];
+    if (!ret)
+      report_plain_image(io->input);
     mbedtls_platform_zeroize(io->input, sizeof(io->input));
     printf("capture_plain_checksum=%s\n",
            !ret && sum == 0xaa ? "valid" : "unverified");
