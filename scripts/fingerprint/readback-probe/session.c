@@ -4,6 +4,7 @@
 #include "../spi/transport.h"
 #include "compare.h"
 #include "protocol.h"
+#include "reference.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/gpio.h>
@@ -294,6 +295,10 @@ static int report_tls_state(struct link *io) {
       return -1;
     if (reply.done && reply.length == 20) {
       printf("capture_mcu_tls=%s\n", reply.data[1] & 2 ? "on" : "off");
+      /* gfspi.dll GetMcuState uses this flag to decide whether capture
+       * should reconnect when either side reports a broken TLS session. */
+      printf("capture_mcu_tls_flag=%s\n",
+             reply.data[9] & 0x20 ? "set" : "clear");
       return 0;
     }
     if (reply.done)
@@ -437,6 +442,7 @@ static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
     if (n != 1 || capture_image(io, tls, images[i]) != 0)
       goto out;
   }
+  compare_reference(images, SAMPLES);
   for (unsigned int pass = 0; pass < 2; pass++) {
     double same_min = 1, different_max = -1;
     for (size_t i = 0; i < SAMPLES; i++) {

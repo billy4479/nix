@@ -116,3 +116,45 @@ against the community driver's image preprocessing and feature matcher, using
 the same captures in memory. Its reference notes also warn that fixed sensor
 artifacts can dominate that matcher, so better scores alone would not resolve
 the capture-quality or unauthenticated-image concerns.
+
+The OEM checksum and pixel layout are now resolved for the reference driver's
+`2504` chip ID. The OEM chip switch at `0x0643bf` selects profile 12 and
+calls the ChicagoHS initializer at `0x02ae58` with context `0x0d8e60`.
+The initializer stores `0x02d1f0` at context offset `0x13d50`, which is
+the image callback slot `0x0ecbb0`. That callback calls `0x028204` to
+compare CRC-32/MPEG-2 against the word-swapped trailer and `0x028508` to
+unpack and transpose the 5120 samples to an 80×64 image. Emulation of
+these two leaf routines agreed with the Linux CRC and transposed unpacker
+on three synthetic frames, including rejection of all 12 one-bit
+modifications. The earlier live CRC results are consistent with this
+profile. The community driver's optional three-row crop is separate from
+the OEM transpose.
+
+V5 runs the pinned GXFP5120 community implementation on the same eight
+captures as the two gradient baselines. It transposes the wire image,
+removes the three marker rows, applies the community driver's row/column
+median subtraction and 2× bilinear upscale, then extracts FAST/BRIEF features.
+The report includes the per-capture minimum, contrast and keypoint count,
+and per-pair matcher scores and aligned raster correlation. This diagnostic
+reports scores for all captures, including ones the reference driver's
+quality gates would reject. It makes no enrollment or login decision.
+
+The OEM `GetMcuState` routine at `0x05cd3a` extracts two separate TLS
+flags. It stores payload byte 9 bit 5 at `0x0c3dc1` and payload byte 1 bit 1
+at `0x0c5419`. The latter is the connected flag already reported by the
+probe. At `0x0682b2`, `gf_get_oneframe` consults the first flag before
+requesting host TLS reconnect when the MCU or host reports a down session.
+V5 also reports that first flag from the state query as
+`capture_mcu_tls_flag`. The flag observes the latest MCU reply and does
+not select the image envelope.
+
+The reference configuration command `0x90` also has a specific OEM
+counterpart. At `0x06ae85` the OEM passes a 224-byte profile to the
+configuration helper. For chip ID `2504`, `0x0646b8` selects row 12
+of the table at `0x0c2e90`. Comparing just those 224 bytes to the
+community driver's known-working configuration shows 214 bytes equal.
+The ten differences are at offsets 115, 116, 119, 120, 123, 127, 131,
+176, 222 and 223, relative to the payload. This identifies a concrete
+initialization difference for further work. The differing fields and
+the corresponding chip ID on portatilo still need verification before
+using this configuration on it.

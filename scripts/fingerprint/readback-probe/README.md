@@ -108,16 +108,32 @@ From the repository root:
 nix build --impure --no-link --print-out-paths --expr '
   let f = builtins.getFlake (toString ./.);
       host = f.nixosConfigurations.portatilo;
-  in host.pkgs.pkgsStatic.callPackage ./scripts/fingerprint/readback-probe {
-    kernel = host.config.boot.kernelPackages.kernel;
+      kernel = host.config.boot.kernelPackages.kernel;
+  in host.pkgs.callPackage ./scripts/fingerprint/readback-probe {
+    kernel = {
+      inherit (kernel) modDirVersion;
+      outPath = builtins.unsafeDiscardStringContext kernel.outPath;
+    };
   }
 '
 ```
 
 The result is a complete, checksum-manifested bundle, including reviewed source,
-the static executable, shared runner and kernel identity metadata. Copy its
-contents into a private directory on portatilo, not through a Nix derivation
-that reads live secrets. Review the source before running manually:
+the executable, shared runner and kernel identity metadata. The metadata
+checks the exact running kernel without adding the kernel to the probe's
+closure. The build never reads a live PSK. Copy the bundle's contents into
+a private directory on portatilo and verify `SHA256SUMS`. The executable
+uses the original Nix store paths for its libraries, so those paths must
+also be available on portatilo.
+
+For the in-memory comparison, run the reviewed bundle's runner with
+`--compare`. Choose two different fingers and alternate them for eight
+fresh placements, holding still after each Enter. The same captures feed
+both gradient baselines and the community matcher. The report logs only
+aggregate image statistics and comparison scores. See
+[the experiment notes](../../../docs/FINGERPRINT-OEM-CAPTURE.md).
+
+Historical command for the completed v2 key-readback experiment:
 
 ```sh
 sudo ~/fingerprint-readback-probe-v2/run.sh

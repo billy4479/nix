@@ -2,12 +2,23 @@
   lib,
   stdenv,
   buildPackages,
+  fetchFromGitHub,
+  glib,
   kernel,
   mbedtls,
+  pkg-config,
 }:
+let
+  reference = fetchFromGitHub {
+    owner = "strenica";
+    repo = "gxfp5120-linux";
+    rev = "629bad01c7427e1bf2970de5813e50aa4fdde0b5";
+    hash = "sha256-tE6zvmYLNN5AJtzz4oDf7KuIK6K/ZOl0bh5owxs/Wlk=";
+  };
+in
 stdenv.mkDerivation {
   pname = "gxfp-readback-probe";
-  version = "5";
+  version = "6";
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -16,6 +27,8 @@ stdenv.mkDerivation {
       ../version-probe/run.sh
     ];
   };
+  nativeBuildInputs = [ pkg-config ];
+  buildInputs = [ glib ];
   nativeCheckInputs = [
     buildPackages.openssl
     buildPackages.python3
@@ -27,7 +40,16 @@ stdenv.mkDerivation {
   buildPhase = # sh
     ''
       runHook preBuild
-      $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/protocol.c readback-probe/probe.c readback-probe/session.c spi/queries.c spi/transport.c -lmbedtls -lmbedx509 -lmbedcrypto -lm -o readback-probe-bin
+      reference_dir=${reference}/driver/gxfp5120
+      read -ra glib_cflags <<<"$(pkg-config --cflags gio-2.0)"
+      read -ra glib_libs <<<"$(pkg-config --libs glib-2.0)"
+      $CC -std=c11 -O2 -Wall -Wextra -Werror "''${glib_cflags[@]}" -I"$reference_dir" -c \
+        readback-probe/reference.c "$reference_dir/gxfp5120-image.c" \
+        "$reference_dir/goodix_sift.c" "$reference_dir/fastbrief/sigfm.c"
+      matcher=(reference.o gxfp5120-image.o goodix_sift.o sigfm.o "''${glib_libs[@]}")
+      $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/protocol.c readback-probe/probe.c \
+        readback-probe/session.c spi/queries.c spi/transport.c "''${matcher[@]}" \
+        -lmbedtls -lmbedx509 -lmbedcrypto -lm -o readback-probe-bin
       runHook postBuild
     '';
   doCheck = true;
@@ -42,9 +64,9 @@ stdenv.mkDerivation {
       ./test-compare
       $CC -std=c11 -O2 -Wall -Wextra -Werror spi/transport.c spi/queries.c spi/test_transport.c -Wl,--wrap=ioctl -o test-transport
       ./test-transport
-      $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/protocol.c readback-probe/probe.c readback-probe/session.c readback-probe/mock_transport.c spi/queries.c -lmbedtls -lmbedx509 -lmbedcrypto -lm -o test-probe
+      $CC -std=c11 -O2 -Wall -Wextra -Werror readback-probe/protocol.c readback-probe/probe.c readback-probe/session.c readback-probe/mock_transport.c spi/queries.c "''${matcher[@]}" -lmbedtls -lmbedx509 -lmbedcrypto -lm -o test-probe
       python readback-probe/test_probe.py ./test-probe
-      $CC -std=c11 -O2 -Wall -Wextra -Werror -DKEY_PATH='"test-psk.bin"' readback-probe/session.c readback-probe/test_session.c readback-probe/protocol.c -lmbedtls -lmbedx509 -lmbedcrypto -lm -o test-session
+      $CC -std=c11 -O2 -Wall -Wextra -Werror -DKEY_PATH='"test-psk.bin"' readback-probe/session.c readback-probe/test_session.c readback-probe/protocol.c "''${matcher[@]}" -lmbedtls -lmbedx509 -lmbedcrypto -lm -o test-session
       python readback-probe/test_session.py ./test-session
       python readback-probe/test_runner.py version-probe/run.sh
       bash -n version-probe/run.sh
@@ -62,6 +84,7 @@ stdenv.mkDerivation {
       cp version-probe/run.sh "$out/source/version-probe/"
       cp spi/* "$out/source/spi/"
       cp readback-probe/* "$out/source/readback-probe/"
+      cp -r ${reference}/LICENSE "$reference_dir" "$out/source/"
       printf '%s\n' readback >"$out/probe-kind"
       printf '%s\n' '${kernel.modDirVersion}' >"$out/kernel-release"
       printf '%s\n' '${kernel.outPath}' >"$out/kernel-path"
@@ -77,6 +100,9 @@ stdenv.mkDerivation {
   meta = {
     description = "Fixed private existing-key readback probe for portatilo's GXFP5120";
     platforms = [ "x86_64-linux" ];
-    license = lib.licenses.mit;
+    license = with lib.licenses; [
+      mit
+      lgpl21Plus
+    ];
   };
 }
