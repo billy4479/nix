@@ -177,3 +177,20 @@ the OEM format. The probe now checks the full body after mbed TLS verifies
 the record. Both paths use the OEM inner checksum over the body alone,
 with the explicit `0x88` marker handled separately. Live tests so far
 have exercised that marker on C0.
+
+On portatilo, V5 captured eight CRC-valid C0 images and both probes cleaned
+up successfully. The OEM chip read returned `2504`, identifying profile 12.
+The host verified TLS Finished, while the MCU reported its connected bit off
+and its separate TLS flag clear before capture. All images used the C0
+envelope. All eight captures passed the community driver's raw minimum,
+contrast and keypoint gates. The same-finger FAST/BRIEF scores ranged from
+0 to 3, while different-finger scores ranged from 2 to 4. With the original
+gradient matcher the weakest same-finger score was 0.1049 and the strongest
+different-finger score was 0.6261. Removing additive bands gave 0.1051 and
+0.6522. No matcher separates this batch.
+
+V6 adds one untouched image after the eight placements. The probe subtracts
+that image pixel by pixel in memory before running the same community
+preprocessing and matching, and reports both passes on the same touched
+frames. This tests whether background correction helps across placements
+without changing sensor configuration.

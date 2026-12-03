@@ -128,8 +128,10 @@ also be available on portatilo.
 
 For the in-memory comparison, run the reviewed bundle's runner with
 `--compare`. Choose two different fingers and alternate them for eight
-fresh placements, holding still after each Enter. The same captures feed
-both gradient baselines and the community matcher. The report logs only
+fresh placements, holding still after each Enter. Leave the sensor untouched
+for the final capture. The same placements feed both gradient baselines and
+the community matcher, with and without subtraction of the untouched frame.
+The report logs only
 aggregate image statistics and comparison scores. See
 [the experiment notes](../../../docs/FINGERPRINT-OEM-CAPTURE.md).
 

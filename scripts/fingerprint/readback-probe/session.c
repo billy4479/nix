@@ -427,12 +427,21 @@ static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
     return -1;
   }
   enum { PER_FINGER = 4, SAMPLES = 2 * PER_FINGER };
-  uint16_t images[SAMPLES][PIXEL_COUNT];
+  uint16_t images[SAMPLES + 1][PIXEL_COUNT];
   int ret = -1;
-  for (size_t i = 0; i < SAMPLES; i++) {
-    if (dprintf(tty, "%zu/%d: %s finger %c, then press Enter and hold still.\n",
-                i + 1, SAMPLES, i < 2 ? "Place" : "Lift and reposition",
-                i % 2 ? 'B' : 'A') < 0)
+  for (size_t i = 0; i <= SAMPLES; i++) {
+    int prompt =
+        i < SAMPLES
+            ? dprintf(
+                  tty,
+                  "%zu/%d: %s finger %c, then press Enter and hold still.\n",
+                  i + 1, SAMPLES + 1, i < 2 ? "Place" : "Lift and reposition",
+                  i % 2 ? 'B' : 'A')
+            : dprintf(
+                  tty,
+                  "%d/%d: Take your finger off the sensor and press Enter.\n",
+                  SAMPLES + 1, SAMPLES + 1);
+    if (prompt < 0)
       goto out;
     char c;
     ssize_t n;
@@ -442,7 +451,8 @@ static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
     if (n != 1 || capture_image(io, tls, images[i]) != 0)
       goto out;
   }
-  compare_reference(images, SAMPLES);
+  compare_reference(images, SAMPLES, NULL);
+  compare_reference(images, SAMPLES, images[SAMPLES]);
   for (unsigned int pass = 0; pass < 2; pass++) {
     double same_min = 1, different_max = -1;
     for (size_t i = 0; i < SAMPLES; i++) {

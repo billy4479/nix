@@ -25,9 +25,10 @@ fingerprint images. Reliable matching and fingerprint login are not ready.**
   those scores to **0.1664** and **0.6720**, respectively. Neither variant
   separates the batch. The earlier **0.9989** score without lifting the finger
   establishes repeatability within one hold, not identity across placements.
-  The next run compares those baselines with the community driver's FAST/BRIEF
-  matcher on the same fresh captures and reads the OEM chip identification
-  register afterward. The image parser now validates the complete OEM payload
+  A fresh batch with the community driver's FAST/BRIEF matcher also showed
+  overlap. The OEM identification register returned chip ID `2504`. The next
+  run tests pixel-by-pixel background subtraction with an untouched frame.
+  The image parser now validates the complete OEM payload
   if a TLS-wrapped frame arrives. See the
   [capture trace and test details](FINGERPRINT-OEM-CAPTURE.md).
 - **Deployment:** the probes leave the sensor unbound. No firmware was flashed,
