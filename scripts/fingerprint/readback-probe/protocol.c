@@ -32,6 +32,9 @@ static void accept(struct readback_parser *p, uint8_t command,
   case QUERY_TLS_START:
     expected = 0xd0;
     break;
+  case QUERY_FINGER_MODE:
+    expected = 0x36;
+    break;
   default:
     expected = 0xe4;
     break;

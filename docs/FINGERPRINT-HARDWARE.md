@@ -381,6 +381,9 @@ V7 confirmed that the MCU reports TLS active, yet the bare image request
 still produces C0 rather than TLS application data. V8 tries the reference
 per-press sequence (34 arm, 36 finger mode, then 20 image) with its volatile
 mode settings only. It reports the three command ACKs independently.
+V8 received ACKs for 34 and 36 and a 16-byte mode reply, but no image ACK.
+V9 reads the mode ACK and reply before sending the image request instead of
+assuming the fixed delay is enough. An unanswered mode command stops capture.
 
 ## Consequences for bring-up
 

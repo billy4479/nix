@@ -324,6 +324,42 @@ static int arm_finger(struct link *io) {
   return 0;
 }
 
+/* Read the mode reply before sending 20. The fixed delay in v8 left this
+ * reply pending, and 20 never got an ACK. */
+static int wait_finger_mode(struct link *io, int irq) {
+  struct readback_parser reply = {.query = QUERY_FINGER_MODE,
+                                  .require_ack = true};
+  long start = sensor_milliseconds();
+  if (start < 0)
+    return -1;
+  for (;;) {
+    long now = sensor_milliseconds();
+    if (now < 0)
+      return -1;
+    if (now - start >= 2500)
+      break;
+    struct pollfd p = {.fd = irq, .events = POLLIN};
+    int ready = poll(&p, 1, 25);
+    if (!ready || (ready < 0 && errno == EINTR))
+      continue;
+    struct gpio_v2_line_event event;
+    if (ready < 0 || !(p.revents & POLLIN) ||
+        read(irq, &event, sizeof(event)) != sizeof(event))
+      return -1;
+    uint8_t status[4], window[256];
+    if (sensor_read_mailbox(io->fd, status, window) != 0)
+      return -1;
+    reply.used = 0;
+    if (readback_feed(&reply, window, sizeof(window)) != 0)
+      return -1;
+    if (reply.done)
+      break;
+  }
+  printf("capture_mode_ready=%s\n",
+         reply.done && reply.length == 16 ? "yes" : "no");
+  return reply.done && reply.length == 16 ? 0 : -1;
+}
+
 static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
   /* The reference driver follows Finished with D4 before using the sensor. */
   if (sensor_send(io->fd, QUERY_TLS_READY, io->counter++, 0) != 0) {
@@ -347,6 +383,12 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls) {
     puts("result=capture_arm_failed");
     return -1;
   }
+  if (wait_finger_mode(io, irq) != 0) {
+    close(irq);
+    puts("result=capture_mode_reply_unavailable");
+    return -1;
+  }
+  sensor_pause(32);
   uint16_t counter = io->counter++;
   const uint8_t cmd[] = {
       0xcc, 0xf2, counter, counter >> 8, 0xa0, 6, 0, 0xa6, 0x20, 3,
