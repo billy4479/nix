@@ -22,13 +22,13 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "t3code";
-  version = "0.1.12";
+  version = "0.1.13";
 
   src = fetchFromGitHub {
     owner = "pingdotgg";
     repo = "t3code";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-BeeKQGuTSeOejhzIFzpFLhVjuVRIc7eToWzGrHGNJqc=";
+    hash = "sha256-Frk9YQmkR5MrIo0+eMmYqFkit/Y2tf3JkOXy1c6srbs=";
   };
 
   pnpmWorkspaces = [
@@ -55,7 +55,7 @@ stdenv.mkDerivation (finalAttrs: {
     pnpm = pnpm_12;
     fetcherVersion = 5;
     pnpmInstallFlags = finalAttrs.pnpmFetchFlags;
-    hash = "sha256-kEzYKXQXNbK+qLnjoIOdpr8ids2h5Ve6EW9LzzeNFt8=";
+    hash = "sha256-nykQz3Z4AwiyfCT6qLQ8+rDVV472yXKoQ6uzOZfxXtk=";
   };
 
   nativeBuildInputs = [
