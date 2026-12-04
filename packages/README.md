@@ -49,7 +49,7 @@ and reported as failures, and unrelated changes are not included in commits.
 Running a per-package script directly does not commit anything.
 
 Requirements: nix with flakes, `curl` and `jq`; `nix-update` is fetched from
-the nixpkgs registry when not installed. Set `GITHUB_TOKEN` to raise the
+the flake's locked Nixpkgs when not installed. Set `GITHUB_TOKEN` to raise the
 GitHub API rate limit.
 
 `searxng-cli` has no update script on purpose.

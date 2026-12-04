@@ -34,12 +34,12 @@ update_repo_root() {
   die "cannot locate the repository root; run from a checkout of this flake"
 }
 
-# nix-update, pulling it from the nixpkgs registry when not installed.
+# Use the flake's locked nixpkgs when nix-update isn't installed.
 nix_update() {
   if command -v nix-update >/dev/null; then
     nix-update "$@"
   else
-    nix run nixpkgs#nix-update -- "$@"
+    nix run --inputs-from . nixpkgs#nix-update -- "$@"
   fi
 }
 
