@@ -31,10 +31,11 @@ stage-serverone
 readlink -f "$HOME/.local/state/serverone-deploy/result" > "$work/next"
 ```
 
-Confirm that the target datasets are absent and that the root pool has space
-for the copies. This procedure preserves BIND's managed key files and the
-T3 Code Nix store. T3 Code's new `/tmp` starts empty, matching its
-startup policy.
+Confirm that the target datasets are absent and that the root pool has room
+for the caches to grow. Every destination starts empty. T3 Code seeds its
+runtime closure into the new private Nix store on startup. Rebuild any
+additional environments on first use. Immich downloads models when needed,
+and BIND initializes DNSSEC validation from its built-in trust anchor.
 
 ## Move the volumes and switch
 
@@ -50,24 +51,13 @@ sudo systemctl stop "${jobs[@]/%/.service}" all-containers.target
 systemctl list-units --type=service --state=active,activating,deactivating 'nerdctl-*'
 ```
 
-Use a unique snapshot name for this attempt. Prepare all datasets with their
-destination mounts disabled. A successful receive verifies the ZFS stream.
+Create the empty destination datasets without mounting them.
 
 ```bash
-cutover="cache-cutover-$(date -u +%Y%m%dT%H%M%SZ)"
 while IFS=$'\t' read -r path source target; do
   test "$(findmnt -nro SOURCE --mountpoint "$path")" = "$source"
-  if [[ $target == zroot/cache-t3code-tmp ]]; then
-    sudo zfs create -u -o "mountpoint=$path" -o canmount=noauto \
-      -o acltype=posix -o xattr=sa -o com.sun:auto-snapshot=false "$target"
-    continue
-  fi
-  sudo zfs snapshot "$source@$cutover"
-  sudo zfs send "$source@$cutover" | sudo zfs receive -u \
-    -o "mountpoint=$path" -o canmount=noauto -o acltype=posix -o xattr=sa \
-    -o com.sun:auto-snapshot=false "$target"
-  test "$(zfs get -Hp -o value guid "$source@$cutover")" = \
-    "$(zfs get -Hp -o value guid "$target@$cutover")"
+  sudo zfs create -u -o "mountpoint=$path" -o canmount=noauto \
+    -o acltype=posix -o xattr=sa -o com.sun:auto-snapshot=false "$target"
 done < "$work/volumes"
 ```
 
@@ -88,9 +78,9 @@ systemctl --failed
 ```
 
 Verify DNS, Immich model access and T3 Code startup. Check the first automatic
-snapshot job, which verifies the new mount sources. The old copies still use
-space on their original pools. After you accept the move, review the retained
-datasets and cutover snapshots separately before removing them.
+snapshot job, which verifies the new mount sources. The old datasets still use
+space on their original pools. After you accept the move, review those datasets
+and their existing snapshots separately before removing them.
 
 To roll back, stop the same writers and timers again. For each switched row,
 unmount the target, set its `canmount=noauto`, re-enable `canmount=on` on
