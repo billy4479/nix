@@ -55,6 +55,7 @@ the chosen Pi provider's actual callback requirements before adding any mapping.
 - `/mnt/SSD/apps/t3code/home` mounts at `/home/t3`. T3 state lives in `.t3/`;
   Pi authentication, settings and native sessions in `.pi/agent/`.
 - `/mnt/SSD/apps/t3code/tmp` mounts at `/tmp`, including scratch `/tmp/opencode`.
+  The directory is disk-backed and cleared before every container start.
 - `/mnt/SSD/apps/t3code/nix-root/nix` mounts at `/nix` as its private store.
 - `/mnt/SSD/apps/workspaces` mounts at `/workspace` in T3 Code. Syncthing
   retains the same in-container folder paths.

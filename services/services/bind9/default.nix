@@ -44,6 +44,7 @@ in
       volumes = [
         {
           hostPath = "${baseDir}/cache";
+          isCache = true;
           containerPath = "/var/cache/bind";
         }
         {

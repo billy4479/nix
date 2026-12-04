@@ -259,6 +259,7 @@ in
           containerPath = "/tmp";
           customPermissionScript = # sh
             ''
+              ${lib.getExe' pkgs.findutils "find"} "${baseDir}/tmp" -xdev -mindepth 1 -delete
               chown 5021:5000 "${baseDir}/tmp"
               chmod 0700 "${baseDir}/tmp"
             '';

@@ -3,7 +3,10 @@
 Persistent container volumes get one dataset per host path on `serverone`.
 In the volume definition, `isCache = true` marks rebuildable data that must
 not be automatically snapshotted. A `privateNixStore` is treated as a cache
-by default. Set `privateNixStore.isCache = false` to snapshot it.
+by default. Set `privateNixStore.isCache = false` to snapshot it. Each cache
+gets a dedicated `zroot/cache-*` dataset on the root SSD while retaining its
+configured mount path. See the [cache cutover](SERVERONE_CACHE_CUTOVER.md) for
+moving existing volumes.
 `sharedDataset = "torrent"` references a dataset declared once in
 [`snapshot-policy.nix`](../system/hosts/serverone/snapshot-policy.nix). Shared
 volumes inherit the named dataset's policy; they cannot set `isCache`.
@@ -41,7 +44,7 @@ from a dataset snapshot.
 | T3 Code | Keep the home directory and shared workspaces. Exclude the private Nix store and tmp after their dataset split. |
 | PostgreSQL, Immich, OpenCloud, Outline | Keep database state, photos/uploads, cloud files, app data, and Valkey state. Exclude only the Immich ML model cache. The live database snapshots are crash recovery points, not a substitute for database backups. |
 | Syncthing, Radicale | Keep service state and synced data on the SSD/HDD datasets. Shared `/mnt/SSD/agent-config` is on `ssd_pool/agent-config`. Syncthing is not itself a backup. |
-| BIND, Headscale, Headplane, tsidp, certbot, nginx | Keep DNS state (including BIND's managed key files under `cache`), identity state and certificate account/config files. Exclude BIND logs and certbot logs/work. Nginx reads certbot's certs; its generated config does not need a snapshot. |
+| BIND, Headscale, Headplane, tsidp, certbot, nginx | Keep snapshots for BIND's `lib`, identity state and certificate account/config files. Exclude BIND cache/logs and certbot logs/work. Copy BIND's cache during migration because it can contain managed DNSSEC key state. Nginx reads certbot's certs; its generated config does not need a snapshot. |
 | Jellyfin, Jackett, Byparr, SearXNG | Keep persistent configuration/data; exclude the separately mounted Jellyfin, Byparr and SearXNG caches and Jackett's temporary downloads. |
 | Sonarr, Radarr, qBittorrent, Seerr, mircrewrr | Keep app configuration and databases. Keep the existing shared media/torrent dataset as a unit; splitting library files from torrent paths could break hardlinks. |
 | Grafana, agent-up, ff, giuoco-del-divertimento, laurea, quote-bot | Keep persistent app directories. |

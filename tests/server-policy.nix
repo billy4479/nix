@@ -71,8 +71,10 @@ assert volumePlan."/mnt/SSD/apps/t3code/nix-root".isCache;
 assert lib.elem "/mnt/HDD/apps/immich/upload" (guardedMounts "nerdctl-immich-server");
 assert lib.elem "/mnt/SSD/apps/postgresql/18" (guardedMounts "postgresql-init");
 assert lib.elem "/mnt/SSD/apps/t3code/nix-root" (guardedMounts "nerdctl-t3code");
-assert volumePlan."/mnt/SSD/apps/t3code/nix-root".dataset == "ssd_pool/apps/t3code-nix-root";
-assert !volumePlan."/mnt/SSD/apps/bind9/cache".isCache;
+assert volumePlan."/mnt/SSD/apps/t3code/nix-root".dataset == "zroot/cache-t3code-nix-root";
+assert volumePlan."/mnt/HDD/apps/immich/model-cache".dataset == "zroot/cache-immich-model-cache";
+assert volumePlan."/mnt/SSD/apps/bind9/cache".isCache;
+assert volumePlan."/mnt/SSD/apps/bind9/cache".dataset == "zroot/cache-bind9-cache";
 assert volumePlan."/mnt/SSD/apps/workspaces".dataset == "ssd_pool/apps/workspaces";
 assert lib.all (name: lib.elem "/mnt/SSD/apps/workspaces" (guardedMounts "nerdctl-${name}")) [
   "t3code"
@@ -102,7 +104,7 @@ assert lib.all
     in
     lib.elem "zfs-mount.service" unit.after
     && lib.hasInfix "enforce ssd_pool/apps true" unit.preStart
-    && lib.hasInfix "enforce ssd_pool/apps/t3code-nix-root false" unit.preStart
+    && lib.hasInfix "enforce zroot/cache-t3code-nix-root false" unit.preStart
     && lib.hasInfix "enforce hdd_pool/apps/immich-upload true" unit.preStart
     && lib.hasInfix "com.sun:auto-snapshot:${interval}" unit.preStart
   )

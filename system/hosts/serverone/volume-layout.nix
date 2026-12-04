@@ -17,7 +17,7 @@ let
     in
     {
       inherit path parent isCache;
-      dataset = "${mounts.${parent}}/${name}";
+      dataset = if isCache then "zroot/cache-${name}" else "${mounts.${parent}}/${name}";
       existing = false;
     };
   named = lib.mapAttrs (
