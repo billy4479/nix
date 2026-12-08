@@ -170,6 +170,13 @@ let
             annotations.summary = "Certificate renewal and DERP certificate upload have not completed recently";
           }
           {
+            alert = "PostgresqlBackupOverdue";
+            expr = "time() - postgresql_backup_last_success_seconds > 36 * 3600 or absent(postgresql_backup_last_success_seconds)";
+            for = "1h";
+            labels.severity = "warning";
+            annotations.summary = "PostgreSQL logical backup has not completed recently";
+          }
+          {
             alert = "SystemdUnitFailed";
             expr = "node_systemd_unit_state{state=\"failed\", name!~\"(user@|session-\\\\d+\\\\.scope).*\"} == 1";
             for = "5m";

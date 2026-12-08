@@ -13,6 +13,7 @@ let
   # Must match containers/module.nix: uid = 5000 + id, gid = 5000.
   uid = 5000 + id;
   dataDir = "/mnt/SSD/apps/postgresql/18";
+  backupDir = "/mnt/HDD/apps/postgresql/backups";
   containerDataDir = "/var/lib/postgresql/data";
 
   postgresqlVersion = "18.7";
@@ -188,6 +189,67 @@ in
       ExecStart = lib.getExe init;
     };
     unitConfig.RequiresMountsFor = dataDir;
+  };
+
+  systemd.services.postgresql-backup = lib.mkIf (options ? nerdctl-containers) {
+    description = "Dump all PostgreSQL databases to HDD backup storage";
+    after = [
+      "nerdctl-${name}.service"
+      "zfs-mount.service"
+    ];
+    requires = [ "nerdctl-${name}.service" ];
+    path = with pkgs; [
+      coreutils
+      findutils
+      gzip
+      nerdctl
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = "root";
+      UMask = "0077";
+      TimeoutStartSec = "30min";
+    };
+    unitConfig.RequiresMountsFor = [ "/mnt/HDD/apps" ];
+    script = # sh
+      ''
+        set -euo pipefail
+
+        install -d -m 0700 ${lib.escapeShellArg backupDir}
+        tmp=$(mktemp "${backupDir}/.pg_dumpall.XXXXXX")
+        trap 'rm -f "$tmp"' EXIT
+
+        nerdctl \
+          --address /run/containerd/containerd.sock \
+          --namespace default \
+          exec ${name} /bin/pg_dumpall \
+          --host=/tmp \
+          --username=postgres \
+          --clean \
+          --if-exists | gzip -9 >"$tmp"
+
+        test -s "$tmp"
+        target="${backupDir}/pg_dumpall-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+        mv "$tmp" "$target"
+        ln -sfn "$(basename "$target")" "${backupDir}/latest.sql.gz"
+        find ${lib.escapeShellArg backupDir} -maxdepth 1 -name 'pg_dumpall-*.sql.gz' -mtime +7 -delete
+
+        install -d -m 0755 /var/lib/prometheus-node-exporter
+        printf 'postgresql_backup_last_success_seconds %s\n' "$(date +%s)" \
+          >/var/lib/prometheus-node-exporter/.postgresql_backup.prom.tmp
+        chmod 0644 /var/lib/prometheus-node-exporter/.postgresql_backup.prom.tmp
+        mv /var/lib/prometheus-node-exporter/.postgresql_backup.prom.tmp \
+          /var/lib/prometheus-node-exporter/postgresql_backup.prom
+      '';
+  };
+
+  systemd.timers.postgresql-backup = lib.mkIf (options ? nerdctl-containers) {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "*-*-* 03:30:00";
+      RandomizedDelaySec = "30m";
+      Persistent = true;
+    };
   };
 
   systemd.services."nerdctl-${name}" = lib.mkIf (options ? nerdctl-containers) {

@@ -173,6 +173,59 @@ let
         interval = "1m";
         input_series = [
           {
+            series = "postgresql_backup_last_success_seconds";
+            values = "0x2400";
+          }
+        ];
+        alert_rule_test = [
+          {
+            eval_time = "38h";
+            alertname = "PostgresqlBackupOverdue";
+            exp_alerts = [
+              {
+                exp_labels.severity = "warning";
+                exp_annotations.summary = "PostgreSQL logical backup has not completed recently";
+              }
+            ];
+          }
+        ];
+      }
+      {
+        interval = "1m";
+        input_series = [
+          {
+            series = "postgresql_backup_last_success_seconds";
+            values = "0+60x2400";
+          }
+        ];
+        alert_rule_test = [
+          {
+            eval_time = "38h";
+            alertname = "PostgresqlBackupOverdue";
+            exp_alerts = [ ];
+          }
+        ];
+      }
+      {
+        interval = "1m";
+        input_series = [ ];
+        alert_rule_test = [
+          {
+            eval_time = "61m";
+            alertname = "PostgresqlBackupOverdue";
+            exp_alerts = [
+              {
+                exp_labels.severity = "warning";
+                exp_annotations.summary = "PostgreSQL logical backup has not completed recently";
+              }
+            ];
+          }
+        ];
+      }
+      {
+        interval = "1m";
+        input_series = [
+          {
             series = ''probe_success{job="blackbox-http",service="jackett",instance="http://10.0.1.8:9112/health"}'';
             values = "0x12";
           }

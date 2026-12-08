@@ -52,6 +52,8 @@ assert lib.assertMsg (lib.all
 ) "Every wireguard interface must restart on key rotation";
 assert serverone.systemd.timers.certbot-renew.timerConfig.OnCalendar == "*-*-* 00,12:00:00";
 assert !(serverone.systemd.services.certbot-renew.serviceConfig.RemainAfterExit or false);
+assert serverone.systemd.timers.postgresql-backup.timerConfig.OnCalendar == "*-*-* 03:30:00";
+assert lib.elem "/mnt/HDD/apps" (guardedMounts "postgresql-backup");
 assert vps.systemd.services.derper-derp-cert-sync.serviceConfig.TimeoutStartSec == "60s";
 assert vps.systemd.timers.derper-derp-cert-sync.timerConfig.OnCalendar == "hourly";
 assert lib.all (
