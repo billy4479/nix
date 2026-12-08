@@ -23,6 +23,7 @@ in
         }
       ];
       id = 133;
+      readOnlyRootfs = true;
     };
 
     # The listen port is implicit in the valkey image; declare it so it can

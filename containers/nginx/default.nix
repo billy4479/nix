@@ -93,6 +93,7 @@ in
     ];
 
     capabilities = [ "CAP_NET_BIND_SERVICE" ];
+    readOnlyRootfs = true;
     extraOptions = [ "--ulimit=nofile=65535:65535" ];
 
     # nginx spills buffered proxied responses/uploads (proxy_temp_path,

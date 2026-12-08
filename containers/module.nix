@@ -137,6 +137,7 @@ let
         ]
         ++ lib.optional cfg.runByUser "--user ${uid}:${gid}"
         ++ lib.optional cfg.noNewPrivileges "--security-opt=no-new-privileges"
+        ++ lib.optional cfg.readOnlyRootfs "--read-only"
         ++ lib.optional (cfg.dns != null) "--dns=${cfg.dns}"
         ++ lib.optional (cfg.workingDirectory != null) "--workdir \"${cfg.workingDirectory}\""
         ++ [

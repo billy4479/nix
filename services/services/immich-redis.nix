@@ -23,6 +23,7 @@ in
         }
       ];
       id = 129;
+      readOnlyRootfs = true;
       stopTimeout = 120;
     };
 

@@ -91,6 +91,9 @@ starting as root and changing users. Do not put capability or security flags in
 `extraOptions`; use the module options so the effective policy remains
 declarative and can be validated.
 
+Set `readOnlyRootfs = true` on containers whose writes are confined to `/tmp`
+and declared volumes (passed to `nerdctl --read-only`).
+
 ## Resource limits
 
 Set per-container CPU and memory limits with the module options:

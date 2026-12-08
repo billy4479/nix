@@ -137,8 +137,8 @@ in
         }
       ];
 
+      readOnlyRootfs = true;
       extraOptions = [
-        "--read-only"
         "--shm-size=128m"
       ];
       stopTimeout = 120;

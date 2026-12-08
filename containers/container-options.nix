@@ -141,6 +141,12 @@ lib.types.submodule (
         description = "Whether to prevent the container processes from gaining privileges through exec.";
       };
 
+      readOnlyRootfs = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Whether to mount the container's root filesystem read-only (passed to nerdctl --read-only).";
+      };
+
       environment = lib.mkOption {
         type = lib.types.attrsOf lib.types.str;
         default = { };
