@@ -162,7 +162,7 @@ in
   assertions = lib.mkIf (options ? nerdctl-containers) [
     {
       assertion = pkgs.postgresql_18.version == postgresqlVersion;
-      message = "PostgreSQL changed from ${postgresqlVersion} to ${pkgs.postgresql_18.version}. Review the release notes and docs/deployments/postgresql-migration.md before updating the version guard.";
+      message = "PostgreSQL changed from ${postgresqlVersion} to ${pkgs.postgresql_18.version}. Review the release notes before updating the version guard.";
     }
     {
       assertion = pkgs.postgresql18Packages.pgvector.version == pgvectorVersion;

@@ -8,7 +8,7 @@ The nftables ruleset has several owners. Do not use `nft flush ruleset`:
 | CNI `portmap` | `cni_hostport` DNAT and localhost/hairpin masquerading; mappings are installed and removed with the container |
 | `tailscaled` | Native nftables input/forwarding, anti-spoofing and Tailscale marks. Subnet-route SNAT stays disabled |
 | `polpetta-raw-firewall.service` | `inet` and `bridge` `polpetta_raw` tables; endpoint ACLs apply after DNAT and also to bridge peers |
-| `qbittorrent-egress.service` | `ip qbittorrent_egress` uplink guard and qBittorrent source-policy route in VPS mode. See [switching egress](deployments/qbittorrent-wireguard.md). |
+| `qbittorrent-egress.service` | `ip qbittorrent_egress` uplink guard and qBittorrent source-policy route in VPS mode. See [switching egress](QBITTORRENT-EGRESS.md). |
 
 NixOS still uses existing host port/interface declarations. It also trusts
 `tailscale0` for host input, since an accept in Tailscale's separate base chain

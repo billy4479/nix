@@ -44,7 +44,7 @@ in
         FF_DATA_PATH = "/data";
       };
 
-      # OIDC login against tsidp (docs/deployments/tsidp-ff.md): everyone the
+      # OIDC login against tsidp (docs/TSIDP.md): everyone the
       # IdP authenticates may use ff and is provisioned on first login; the
       # client id/secret come from the tsidp client registration, the session
       # secret signs ff's session cookies.
