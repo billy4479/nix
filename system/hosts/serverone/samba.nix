@@ -15,7 +15,7 @@
   };
   services.samba = {
     enable = true;
-    openFirewall = true;
+    openFirewall = false;
 
     settings = {
       global = {
@@ -65,7 +65,18 @@
 
   services.samba-wsdd = {
     enable = true;
-    openFirewall = true;
+    openFirewall = false;
+  };
+
+  # Scope SMB (TCP 445; netbios is disabled) and WSDD discovery (TCP 5357,
+  # UDP 3702) to the LAN interface. tailscale0 is already a trusted interface
+  # in firewall.nix and also allowed by Samba's hosts allow.
+  networking.firewall.interfaces.enp2s0 = {
+    allowedTCPPorts = [
+      445
+      5357
+    ];
+    allowedUDPPorts = [ 3702 ];
   };
 
   sops.secrets = {
