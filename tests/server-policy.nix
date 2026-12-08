@@ -171,6 +171,7 @@ assert serverone.systemd.services.polpetta-raw-firewall.reloadIfChanged;
 assert vps.systemd.services.edge-forwarding.restartIfChanged;
 assert !vps.systemd.services.edge-forwarding.reloadIfChanged;
 assert lib.all (exporter: exporter.listenAddress == "127.0.0.1") localExporters;
+assert vps.services.prometheus.exporters.node.listenAddress == "10.100.0.1";
 assert serverone.services.prometheus.alertmanager.listenAddress == "127.0.0.1";
 pkgs.runCommand "server-security-policy-test" { } # sh
   ''

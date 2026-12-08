@@ -186,6 +186,35 @@ let
               description = "The unit has been in the failed state for more than 5 minutes.";
             };
           }
+          {
+            alert = "BootPartitionUsageWarning";
+            expr = "(1 - node_filesystem_avail_bytes{mountpoint=\"/boot\", fstype!~\"tmpfs|ramfs\"} / node_filesystem_size_bytes{mountpoint=\"/boot\", fstype!~\"tmpfs|ramfs\"}) > 0.80";
+            for = "10m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "/boot on {{ $labels.instance }} is above 80% usage";
+              description = "/boot on {{ $labels.instance }} is using {{ $value | humanizePercentage }} of its capacity.";
+            };
+          }
+          {
+            alert = "BootPartitionUsageCritical";
+            expr = "(1 - node_filesystem_avail_bytes{mountpoint=\"/boot\", fstype!~\"tmpfs|ramfs\"} / node_filesystem_size_bytes{mountpoint=\"/boot\", fstype!~\"tmpfs|ramfs\"}) > 0.90";
+            for = "10m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "/boot on {{ $labels.instance }} is above 90% usage";
+              description = "/boot on {{ $labels.instance }} is using {{ $value | humanizePercentage }} of its capacity.";
+            };
+          }
+          {
+            alert = "HostOomKill";
+            expr = "increase(node_vmstat_oom_kill[5m]) > 0";
+            labels.severity = "warning";
+            annotations = {
+              summary = "OOM killer terminated a process on {{ $labels.instance }}";
+              description = "The kernel OOM killer ran on {{ $labels.instance }} within the last 5 minutes.";
+            };
+          }
         ];
       }
       {
@@ -529,6 +558,15 @@ in
         job_name = "node";
         static_configs = [
           { targets = [ "127.0.0.1:9100" ]; }
+        ];
+      }
+      {
+        job_name = "vps-node";
+        static_configs = [
+          {
+            targets = [ "10.100.0.1:9100" ];
+            labels.host = "vps-proxy";
+          }
         ];
       }
       {

@@ -280,6 +280,104 @@ let
           }
         ];
       }
+      {
+        interval = "1m";
+        input_series = [
+          {
+            series = ''node_filesystem_size_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100"}'';
+            values = "100x15";
+          }
+          {
+            series = ''node_filesystem_avail_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100"}'';
+            values = "15x15";
+          }
+        ];
+        alert_rule_test = [
+          {
+            eval_time = "11m";
+            alertname = "BootPartitionUsageWarning";
+            exp_alerts = [
+              {
+                exp_labels = {
+                  mountpoint = "/boot";
+                  fstype = "vfat";
+                  instance = "127.0.0.1:9100";
+                  severity = "warning";
+                };
+                exp_annotations = {
+                  summary = "/boot on 127.0.0.1:9100 is above 80% usage";
+                  description = "/boot on 127.0.0.1:9100 is using 85% of its capacity.";
+                };
+              }
+            ];
+          }
+          {
+            eval_time = "11m";
+            alertname = "BootPartitionUsageCritical";
+            exp_alerts = [ ];
+          }
+        ];
+      }
+      {
+        interval = "1m";
+        input_series = [
+          {
+            series = ''node_filesystem_size_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100"}'';
+            values = "100x15";
+          }
+          {
+            series = ''node_filesystem_avail_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100"}'';
+            values = "5x15";
+          }
+        ];
+        alert_rule_test = [
+          {
+            eval_time = "11m";
+            alertname = "BootPartitionUsageCritical";
+            exp_alerts = [
+              {
+                exp_labels = {
+                  mountpoint = "/boot";
+                  fstype = "vfat";
+                  instance = "127.0.0.1:9100";
+                  severity = "critical";
+                };
+                exp_annotations = {
+                  summary = "/boot on 127.0.0.1:9100 is above 90% usage";
+                  description = "/boot on 127.0.0.1:9100 is using 95% of its capacity.";
+                };
+              }
+            ];
+          }
+        ];
+      }
+      {
+        interval = "1m";
+        input_series = [
+          {
+            series = ''node_vmstat_oom_kill{instance="127.0.0.1:9100"}'';
+            values = "0 0 1 1 1";
+          }
+        ];
+        alert_rule_test = [
+          {
+            eval_time = "3m";
+            alertname = "HostOomKill";
+            exp_alerts = [
+              {
+                exp_labels = {
+                  instance = "127.0.0.1:9100";
+                  severity = "warning";
+                };
+                exp_annotations = {
+                  summary = "OOM killer terminated a process on 127.0.0.1:9100";
+                  description = "The kernel OOM killer ran on 127.0.0.1:9100 within the last 5 minutes.";
+                };
+              }
+            ];
+          }
+        ];
+      }
     ];
   };
 in

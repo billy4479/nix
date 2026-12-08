@@ -28,6 +28,21 @@
   zramSwap.enable = true;
   services.smartd.enable = lib.mkForce false;
 
+  services.prometheus.exporters.node = {
+    enable = true;
+    listenAddress = "10.100.0.1";
+    enabledCollectors = [ "systemd" ];
+  };
+
+  systemd.services.prometheus-node-exporter = {
+    after = [ "wireguard-wg0.service" ];
+    requires = [ "wireguard-wg0.service" ];
+  };
+
+  networking.firewall.interfaces.wg0.allowedTCPPorts = [
+    config.services.prometheus.exporters.node.port
+  ];
+
   users = {
     mutableUsers = false;
     users = {
