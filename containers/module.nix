@@ -18,9 +18,52 @@ let
     map toString (lib.mapAttrsToList (_: container: container.id) config.nerdctl-containers)
   );
 
+  managedExtraOptionPrefixes = [
+    "--cap-add"
+    "--cap-drop"
+    "--privileged"
+    "--security-opt"
+    "--read-only"
+    "--memory"
+    "--cpus"
+    "--tmpfs"
+    "--user"
+    "--dns"
+    "--net"
+    "--network"
+    "--ip"
+  ];
+
+  isManagedExtraOption =
+    flag:
+    lib.any (
+      prefix: flag == prefix || lib.hasPrefix "${prefix}=" flag || lib.hasPrefix "${prefix} " flag
+    ) managedExtraOptionPrefixes;
+
+  disallowedExtraOptions = lib.concatLists (
+    lib.mapAttrsToList (
+      name: container:
+      map (flag: "${name}: ${flag}") (lib.filter isManagedExtraOption container.extraOptions)
+    ) config.nerdctl-containers
+  );
+
+  tiniEntrypoints = lib.attrNames (
+    lib.filterAttrs (
+      _: container: lib.any (arg: builtins.match "(.*/)?tini" arg != null) container.entrypoint
+    ) config.nerdctl-containers
+  );
+
+  missingDependencies = lib.concatLists (
+    lib.mapAttrsToList (
+      name: container:
+      map (dep: "${name} -> ${dep}") (
+        lib.filter (dep: !(config.nerdctl-containers ? ${dep})) container.dependsOn
+      )
+    ) config.nerdctl-containers
+  );
+
   makeContainer =
     name: cfg:
-    assert (cfg.id >= 2 && cfg.id <= 255);
     assert (!cfg.privateNixStore.enable || cfg.privateNixStore.hostPath != null);
     assert (!cfg.privateNixStore.enable || cfg.privateNixStore.seedPackages != [ ]);
     let
@@ -360,6 +403,18 @@ in
         {
           assertion = duplicateIds == [ ];
           message = "nerdctl-containers: duplicate container IDs (they map to duplicate IPs 10.0.1.<id>): ${lib.concatStringsSep ", " duplicateIds}";
+        }
+        {
+          assertion = disallowedExtraOptions == [ ];
+          message = "nerdctl-containers: use dedicated module options instead of extraOptions for managed security/resource/network flags: ${lib.concatStringsSep ", " disallowedExtraOptions}";
+        }
+        {
+          assertion = tiniEntrypoints == [ ];
+          message = "nerdctl-containers: do not include tini in entrypoint (the module prepends tini -- automatically): ${lib.concatStringsSep ", " tiniEntrypoints}";
+        }
+        {
+          assertion = missingDependencies == [ ];
+          message = "nerdctl-containers: dependsOn references unknown containers: ${lib.concatStringsSep ", " missingDependencies}";
         }
       ];
       users = lib.mkMerge (

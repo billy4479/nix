@@ -222,8 +222,8 @@ in
         SEARXNG_SAFE_SEARCH = "0";
         TMPDIR = "/tmp";
       };
+      readOnlyRootfs = true;
       extraOptions = [
-        "--read-only"
         "--pids-limit=2048"
       ];
       memory = "8g";

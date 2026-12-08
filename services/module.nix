@@ -408,8 +408,49 @@ let
   assertionEntries =
     let
       nameRe = "[a-zA-Z0-9][a-zA-Z0-9-]*";
+      parsePublishedPort =
+        spec:
+        let
+          m = builtins.match "([^:]+:)?([0-9]+)(/(tcp|udp))?" spec;
+        in
+        if m == null then
+          null
+        else
+          {
+            port = lib.toInt (builtins.elemAt m 1);
+            proto = if builtins.elemAt m 3 == null then "tcp" else builtins.elemAt m 3;
+          };
+      publishedPorts = lib.concatLists (
+        lib.mapAttrsToList (
+          name: svc:
+          map (spec: {
+            inherit name spec svc;
+            parsed = parsePublishedPort spec;
+          }) svc.container.ports
+        ) services
+      );
+      unmatchedPublishedPorts = lib.filter (
+        p:
+        p.parsed == null || !(lib.any (r: r.port == p.parsed.port && r.proto == p.parsed.proto) p.svc.raw)
+      ) publishedPorts;
+      publishedWebPorts = lib.filter (
+        p:
+        p.parsed != null && p.svc.web != null && p.parsed.proto == "tcp" && p.parsed.port == p.svc.web.port
+      ) publishedPorts;
     in
     [
+      {
+        assertion = publishedWebPorts == [ ];
+        message = "polpetta.services: do not publish web backend ports in container.ports: ${
+          lib.concatStringsSep ", " (map (p: "${p.name} (${p.spec})") publishedWebPorts)
+        }";
+      }
+      {
+        assertion = unmatchedPublishedPorts == [ ];
+        message = "polpetta.services: every port in container.ports must have a matching raw entry: ${
+          lib.concatStringsSep ", " (map (p: "${p.name} (${p.spec})") unmatchedPublishedPorts)
+        }";
+      }
       {
         assertion = lib.all (name: builtins.match nameRe name != null) (lib.attrNames services);
         message = "polpetta.services: service names must match ${nameRe}";

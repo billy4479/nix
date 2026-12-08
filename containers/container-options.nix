@@ -4,8 +4,8 @@ lib.types.submodule (
   {
     options = {
       id = lib.mkOption {
-        type = lib.types.int;
-        description = "Container ID (must be between 2 and 255), used for its IP address.";
+        type = lib.types.ints.between 2 255;
+        description = "Container ID (2 to 255), used for its IP address (10.0.1.<id>).";
       };
 
       uid = lib.mkOption {
@@ -61,7 +61,7 @@ lib.types.submodule (
       };
 
       memory = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
+        type = lib.types.nullOr (lib.types.strMatching "[1-9][0-9]*[bkmgBKMG]?");
         default = null;
         description = ''
           Hard memory limit for the container, passed to nerdctl
@@ -71,7 +71,9 @@ lib.types.submodule (
       };
 
       cpus = lib.mkOption {
-        type = lib.types.nullOr (lib.types.either lib.types.int lib.types.float);
+        type = lib.types.nullOr (
+          lib.types.addCheck (lib.types.either lib.types.int lib.types.float) (v: v > 0)
+        );
         default = null;
         description = ''
           Number of CPUs the container may use, passed to nerdctl
@@ -224,13 +226,13 @@ lib.types.submodule (
       };
 
       stopTimeout = lib.mkOption {
-        type = lib.types.nullOr lib.types.int;
+        type = lib.types.nullOr lib.types.ints.positive;
         default = null;
         description = "Seconds before nerdctl sends kill to container.";
       };
 
       startTimeout = lib.mkOption {
-        type = lib.types.nullOr lib.types.int;
+        type = lib.types.nullOr lib.types.ints.positive;
         default = null;
         description = ''
           Seconds before the unit's start job (preStart included) times out;

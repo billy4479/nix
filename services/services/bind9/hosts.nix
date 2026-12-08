@@ -13,7 +13,12 @@ let
     allowlist
     blocklist
     ;
-  whitelist = writeText "hosts-whitelist" (lib.concatMapStrings (domain: "${domain}\n") allowlist);
+  domainRe = "[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?";
+  invalidDomains = lib.filter (d: builtins.match domainRe d == null) (allowlist ++ blocklist);
+  whitelist =
+    assert lib.assertMsg (invalidDomains == [ ])
+      "bind9-hosts: allowlist/blocklist entries must be bare domain names, not hosts-file lines: ${lib.concatStringsSep ", " invalidDomains}";
+    writeText "hosts-whitelist" (lib.concatMapStrings (domain: "${domain}\n") allowlist);
   blacklist = writeText "hosts-blacklist" (
     lib.concatMapStrings (domain: "0.0.0.0 ${domain}\n") blocklist
   );
