@@ -60,4 +60,46 @@ rec {
 
   # Named to avoid colliding with GNU coreutils' `fmt` inside nix devShells.
   nvim-fmt = pkgs.callPackage ../user/modules/applications/editor/nvim/fmt/package.nix { };
+
+  # Generated inventory of serverone containers (IDs, IPs, exposure, resource overrides).
+  container-map =
+    let
+      serverone = hosts.nixosConfigurations.serverone.config;
+      containers = serverone.nerdctl-containers;
+      services = serverone.polpetta.services;
+      sortedNames = lib.sort (a: b: containers.${a}.id < containers.${b}.id) (lib.attrNames containers);
+      row =
+        name:
+        let
+          c = containers.${name};
+          svc = services.${name} or null;
+          web = if svc != null then svc.web else null;
+          access = if web != null then web.access else "-";
+          webDomain =
+            if web == null then
+              "-"
+            else if web.domain != null then
+              web.domain
+            else
+              "${name}.${domain}";
+          limits = lib.concatStringsSep " / " (
+            lib.optional (c.memory != null) "mem=${c.memory}"
+            ++ lib.optional (c.cpus != null) "cpus=${toString c.cpus}"
+            ++ lib.optional (c.tmpfs != [ "/tmp:size=128m" ]) (
+              "tmpfs=" + (if c.tmpfs == [ ] then "none" else lib.concatStringsSep "," c.tmpfs)
+            )
+          );
+        in
+        "| ${name} | ${toString c.id} | 10.0.1.${toString c.id} | ${access} | ${webDomain} | ${
+          if limits == "" then "-" else limits
+        } |";
+      table = lib.concatStringsSep "\n" (
+        [
+          "| Container | ID | IP | Access | Domain | Overrides |"
+          "| --- | ---: | --- | --- | --- | --- |"
+        ]
+        ++ map row sortedNames
+      );
+    in
+    pkgs.writeText "container-map.md" "${table}\n";
 }

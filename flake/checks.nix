@@ -56,4 +56,5 @@
     inherit pkgs domain;
     vps = hosts.nixosConfigurations.vps-proxy.config;
   };
+  repo-hygiene = import ../tests/repo-hygiene.nix { inherit pkgs; };
 }
