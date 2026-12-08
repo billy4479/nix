@@ -333,32 +333,22 @@ in
 
       outputs =
         if extraConfig.hostname == "computerone" then
-          {
-            "DP-1" = {
-              mode = {
-                width = 2560;
-                height = 1440;
-                refresh = 169.831;
-              };
-
-              position = {
-                x = if extraConfig.rotateMonitor then 1080 else 1920;
-                y = 0;
-              };
-            };
-            "DP-2" = {
-              mode = {
-                width = 1920;
-                height = 1080;
-                refresh = 74.986;
-              };
-              transform.rotation = if extraConfig.rotateMonitor then 90 else 0;
-              position = {
-                x = 0;
-                y = 0;
-              };
-            };
-          }
+          lib.mapAttrs
+            (
+              _: m:
+              {
+                mode = {
+                  inherit (m) width height refresh;
+                };
+                position = {
+                  inherit (m) x y;
+                };
+              }
+              // lib.optionalAttrs (m.rotation != 0) {
+                transform.rotation = m.rotation;
+              }
+            )
+            (import ../../../../system/hosts/computerone/monitors.nix { inherit (extraConfig) rotateMonitor; })
         else
           { };
 
