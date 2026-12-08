@@ -87,9 +87,9 @@ capabilities = [ "CAP_NET_BIND_SERVICE" ];
 
 Currently only nginx and bind9 need that capability to listen on ports below
 1024. Bind9 starts directly as its configured container UID rather than
-starting as root and changing users. Do not put capability or security flags in
-`extraOptions`; use the module options so the effective policy remains
-declarative and can be validated.
+starting as root and changing users. Managed capability, security, resource, and
+network flags are rejected in `extraOptions` by `containers/module.nix`; use the
+dedicated module options instead.
 
 Set `readOnlyRootfs = true` on containers whose writes are confined to `/tmp`
 and declared volumes (passed to `nerdctl --read-only`).
@@ -106,9 +106,8 @@ cpus = 4;      # fraction of total CPU time, passed to nerdctl --cpus
 `memory` is enforced by the kernel: processes exceeding it are OOM killed, and
 tmpfs mounts (see below) count towards it. `cpus` throttles rather than
 reserves: the container cannot use more than that share, but idle capacity
-stays available to the rest of the system. Current limits: `t3code` (8g / 4
-cpus), `immich-ml` (4g), `immich-server` (4g), `jellyfin` (4g), `postgresql`
-(4g), and `opencloud` (2g).
+stays available to the rest of the system. Inspect active per-container limits
+and tmpfs overrides with `cat "$(nix build --no-link --print-out-paths .#container-map)"`.
 
 ## Start and stop timeouts
 
@@ -137,9 +136,6 @@ application legitimately needs more scratch space:
 ```nix
 tmpfs = [ "/tmp:size=512m" ];
 ```
-
-Current overrides: byparr (1g), jellyfin (1g), nginx (2g).
-t3code opts out entirely with `tmpfs = [ ];`.
 
 nginx needs the extra space because it buffers large proxied transfers to
 `proxy_temp_path` under `/tmp`: with the 128MB default, any buffered response
@@ -220,43 +216,13 @@ web login. Their web endpoints remain tailnet-only.
 
 ## Container Mapping
 
-Always keep this table in sync when adding new containers.
+The live mapping of container names, IDs, IPs, access tiers, domains, and
+resource/tmpfs overrides is generated directly from the Nix configuration:
 
-The shared PostgreSQL container is initialized and migrated according to
+```sh
+cat "$(nix build --no-link --print-out-paths .#container-map)"
+```
+
+ID `131` (`10.0.1.131`) remains reserved for the retired frp edge compatibility
+entry. The shared PostgreSQL container is initialized and migrated according to
 [`deployments/postgresql-migration.md`](./deployments/postgresql-migration.md).
-
-| Container | ID | IP Address |
-|-----------|----|----|
-| Syncthing | 2 | 10.0.1.2 |
-| Immich (Server) | 3 | 10.0.1.3 |
-| Calendar Proxy | 4 | 10.0.1.4 |
-| qBittorrent | 5 | 10.0.1.5 |
-| nginx | 6 | 10.0.1.6 |
-| radarr | 7 | 10.0.1.7 |
-| jackett | 8 | 10.0.1.8 |
-| sonarr | 9 | 10.0.1.9 |
-| jellyfin | 10 | 10.0.1.10 |
-| bind9 (DNS) | 11 | 10.0.1.11 |
-| BentoPDF | 12 | 10.0.1.12 |
-| game-server-runner | 13 | 10.0.1.13 |
-| opencloud | 14 | 10.0.1.14 |
-| headscale | 15 | 10.0.1.15 |
-| headplane | 16 | 10.0.1.16 |
-| ff | 17 | 10.0.1.17 |
-| giuoco-del-divertimento | 18 | 10.0.1.18 |
-| SearXNG | 19 | 10.0.1.19 |
-| Luna Multiplayer | 20 | 10.0.1.20 |
-| AgentUp | 22 | 10.0.1.22 |
-| Grafana | 23 | 10.0.1.23 |
-| Outline | 24 | 10.0.1.24 |
-| tsidp | 25 | 10.0.1.25 |
-| Quote Bot | 26 | 10.0.1.26 |
-| Radicale | 30 | 10.0.1.30 |
-| Immich (ML) | 128 | 10.0.1.128 |
-| Immich (valkey) | 129 | 10.0.1.129 |
-| PostgreSQL | 130 | 10.0.1.130 |
-| Retired frp (reserved during edge migration) | 131 | 10.0.1.131 |
-| Certbot | 132 | 10.0.1.132 |
-| Outline (valkey) | 133 | 10.0.1.133 |
-| Byparr | 134 | 10.0.1.134 |
-| mircrewrr | 135 | 10.0.1.135 |

@@ -120,15 +120,11 @@ a DNS/certificate convention (see below).
 
 ## Domains
 
-Defaults keep the existing wildcard DNS + wildcard certificate working:
-
-- `access = "public"` → `<name>.polpetta.online`
-- otherwise → `<name>.internal.polpetta.online`
-
-`web.domain` overrides the default. bind9 serves both zones as wildcards to
-LAN (→ 192.168.2.21) and tailnet (→ 10.0.1.6) clients. In the tailnet
-view, `admin-only` names override the wildcard to `10.0.2.6`. Public DNS (cloudflare) already
-wildcards `*.polpetta.online` to the vps.
+Canonical app web domains default to `<name>.polpetta.online` (overridable via
+`web.domain`, which must remain a single-label host under `polpetta.online`).
+bind9 serves the zone to LAN (192.168.2.21) and tailnet (10.0.1.6) clients; in
+the tailnet view, `admin-only` names override the wildcard to `10.0.2.6`. Public
+DNS (Cloudflare) wildcards `*.polpetta.online` to the VPS.
 
 ## What gets generated
 
@@ -161,17 +157,13 @@ The `record` option only makes them addressable by name.
 
 ## Assertions
 
-- domains unique across services
-- `remotePort`s unique across public `raw` entries (only public entries are
-  forwarded from the edge; local/tailnet ports stay on the bridge and may
-  repeat)
-- `record` names unique across services
-- container IDs unique across all containers (services plus infrastructure);
-  duplicate IDs would mean duplicate IPs on the bridge
-- `probe.unauth` is false on tcp (raw) probes; it only applies to http
-- non-public domains fall under `.internal.polpetta.online`, public ones under
-  `polpetta.online` (wildcard DNS + cert are the only PKI)
-- `access` is one of the allowed values for that endpoint type
+Module types and `assertions` in [`services/module.nix`](../services/module.nix)
+and [`containers/module.nix`](../containers/module.nix) enforce domain
+uniqueness, single-label canonical domains, unique public `remotePort`s, unique
+container IDs, valid `integrationClients`, TCP-only raw probes, and port
+publishing rules (no published web backend ports; every published port must have
+a matching `raw` entry). `checks.x86_64-linux.server-policy` evaluates all
+assertions.
 
 ## Host wiring
 

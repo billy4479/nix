@@ -47,6 +47,13 @@ When you need to embed another language in a nix file (for example for writing s
 }
 ```
 
+## Checks and inspection
+
+- Run flake checks (including formatting, package/skill hygiene, and server security policy) with:
+  `nix build --no-link .#checks.x86_64-linux.repo-hygiene .#checks.x86_64-linux.server-policy`
+- Inspect the live `serverone` container ID/IP/domain/override table with:
+  `cat "$(nix build --no-link --print-out-paths .#container-map)"`
+
 ## Documentation
 
 Documentation lives in the `docs` folder, consult it only if you think it might be relevant to your current task.

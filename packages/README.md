@@ -26,15 +26,17 @@ embedded scripts with their language. Use `stdenvNoCC` when no compiler is neede
 keep build tools out of runtime dependencies, and install only runtime files.
 Native Node.js addons still need a compiler, even when the application is JavaScript.
 
-Before committing, format changed files with `nvim-fmt`, and run
-`nix flake check --no-build`. Build changed packages and their `passthru.tests`
-where provided. Compare `nix path-info --closure-size` before and after dependency
-changes rather than assuming the closure is smaller.
+Before committing, format changed files with `nvim-fmt` (also checked by
+`checks.x86_64-linux.repo-hygiene`), and run `nix flake check --no-build`.
+Build changed packages and their `passthru.tests` where provided. Compare
+`nix path-info --closure-size` before and after dependency changes rather than
+assuming the closure is smaller.
 
 ## Updating packages
 
-Every package with an upstream has an `update.sh` next to it (wired up as
-`passthru.updateScript`). From the repository root:
+Every package with an upstream has an executable `update.sh` next to it, wired
+up as `passthru.updateScript` (enforced by `checks.x86_64-linux.repo-hygiene`).
+From the repository root:
 
     ./packages/update.sh                  # update everything
     ./packages/update.sh derper tsidp     # update a subset

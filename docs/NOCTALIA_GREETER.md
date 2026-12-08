@@ -25,13 +25,11 @@ Xorg is disabled on both Niri hosts, but the NVIDIA driver configuration under
 
 ### Host behavior
 
-**computerone:** shows the login screen at boot. The greeter explicitly matches
-Niri's monitor layout: `DP-2` on the left, rotated 90 degrees when
-`extraConfig.rotateMonitor` is enabled, and `DP-1` on the right. Both use scale
-1; requested refresh rates are 170 Hz and 75 Hz respectively. The greeter uses
-the EDID-preferred resolution and matches fractional refresh rates within 1 Hz.
-Its display settings are separate from the Home Manager Niri configuration;
-keep both configurations aligned when changing monitors.
+**computerone:** shows the login screen at boot. Monitor layout, rotation,
+scale, and refresh rates are shared with Home Manager's Niri configuration via
+[`system/hosts/computerone/monitors.nix`](../system/hosts/computerone/monitors.nix),
+so both stay in sync automatically. The greeter uses the EDID-preferred
+resolution and matches fractional refresh rates within 1 Hz.
 
 **portatilo:** automatically logs `billy` into Niri at boot and shows the greeter
 after logout. To require login at every boot, remove the autologin module import

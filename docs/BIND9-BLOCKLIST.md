@@ -10,7 +10,7 @@ Edit [`blocklist.nix`](../services/services/bind9/blocklist.nix) to tune the lis
   upstream's `data/` directory, such as `[ "adaway.org" "StevenBlack" ]`.
 - `extensions`: any of `fakenews`, `gambling`, `porn`, and `social`.
 - `allowlist`: domains to exclude from the blocklist, including their subdomains.
-- `blocklist`: extra domains to block. Use bare domain names, not hosts-file lines.
+- `blocklist`: extra domains to block (bare domain names only, enforced by `hosts.nix`).
 
 Build and inspect the resulting zone:
 
