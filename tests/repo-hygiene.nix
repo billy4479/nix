@@ -5,10 +5,13 @@ let
   root = lib.fileset.toSource {
     root = ./..;
     fileset = lib.fileset.unions [
+      ../AGENTS.md
       ../flake.nix
       ../flake
       ../containers
+      ../docs
       ../packages
+      ../scripts
       ../services
       ../system
       ../tests
@@ -32,6 +35,7 @@ pkgs.runCommand "repo-hygiene-test"
     python3 - ${root} <<'PY'
     import os
     import pathlib
+    import re
     import sys
     import yaml
 
@@ -73,6 +77,27 @@ pkgs.runCommand "repo-hygiene-test"
         assert isinstance(fm.get("description"), str) and fm["description"].strip(), (
             f"{skill_md}: frontmatter description must be a non-empty string"
         )
+
+    # 3. Local markdown links in docs/ and AGENTS.md must resolve to existing paths,
+    #    and Nix files must not reference removed docs/*.md paths.
+    link_re = re.compile(r"\]\(([^)]+)\)")
+    doc_ref_re = re.compile(r"(?<![A-Za-z0-9_/-])docs/[A-Za-z0-9_./-]+\.md")
+
+    md_files = [root / "AGENTS.md"] + sorted((root / "docs").rglob("*.md"))
+    for md in md_files:
+        text = md.read_text(encoding="utf-8")
+        for match in link_re.finditer(text):
+            target = match.group(1).split("#", 1)[0].strip()
+            if not target or "://" in target or target.startswith("mailto:"):
+                continue
+            resolved = (md.parent / target).resolve()
+            assert resolved.exists(), f"{md.relative_to(root)}: broken local link '{match.group(1)}'"
+
+    for nix_file in sorted(root.rglob("*.nix")):
+        text = nix_file.read_text(encoding="utf-8")
+        for match in doc_ref_re.finditer(text):
+            ref = match.group(0)
+            assert (root / ref).is_file(), f"{nix_file.relative_to(root)}: broken doc reference '{ref}'"
     PY
 
     touch "$out"
