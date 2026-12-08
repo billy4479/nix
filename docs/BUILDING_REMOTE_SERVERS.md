@@ -6,15 +6,18 @@ Commit the changes you want to deploy in `/workspace/nix`, then run this
 **on serverone** as your normal user:
 
 ```sh
-stage-serverone --switch
+stage-serverone --activate
 ```
 
 The script builds the committed `HEAD` from the host's view of the shared
 workspace. There's no GitHub push or source upload. Nix uses the committed
-`flake.lock` and the host's existing access to private inputs. After a successful
-build, activation requires sudo authentication.
+`flake.lock` and the host's existing access to private inputs. With `--activate`
+(or its alias `--switch`), sudo authentication is requested immediately and kept
+alive for the duration of the build so it won't prompt again during activation.
+Pass `--notify` to send a Telegram notification via `notify-me` when the run
+finishes (on success or failure).
 
-Omit `--switch` to build without activating. The script prints the activation
+Omit `--activate` to build without activating. The script prints the activation
 command and keeps the latest successful build alive at
 `~/.local/state/serverone-deploy/result`. Use `--dry-run` to see what Nix would
 build without staging a new result.
@@ -23,7 +26,7 @@ build without staging a new result.
 bootstrap it on the first deployment, run the same script directly on serverone:
 
 ```sh
-bash /mnt/SSD/apps/workspaces/nix/user/modules/scripts/stage-serverone.sh --switch
+bash /mnt/SSD/apps/workspaces/nix/user/modules/scripts/stage-serverone.sh --activate
 ```
 
 ## Build elsewhere and copy to a remote server
