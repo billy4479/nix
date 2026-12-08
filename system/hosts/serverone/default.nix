@@ -37,6 +37,8 @@
     ../../modules/graphics/intel.nix
   ];
 
+  zramSwap.enable = true;
+
   # SMART failures are reported through smartctl_exporter -> Alertmanager;
   # maintenance pings (long self-test and scrub start/finish) go straight
   # to Telegram instead.

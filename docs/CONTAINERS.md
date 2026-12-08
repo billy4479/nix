@@ -103,8 +103,9 @@ cpus = 4;      # fraction of total CPU time, passed to nerdctl --cpus
 `memory` is enforced by the kernel: processes exceeding it are OOM killed, and
 tmpfs mounts (see below) count towards it. `cpus` throttles rather than
 reserves: the container cannot use more than that share, but idle capacity
-stays available to the rest of the system. Currently only t3code (8g / 4
-cpus) sets these.
+stays available to the rest of the system. Current limits: `t3code` (8g / 4
+cpus), `immich-ml` (4g), `immich-server` (4g), `jellyfin` (4g), `postgresql`
+(4g), and `opencloud` (2g).
 
 ## Start and stop timeouts
 

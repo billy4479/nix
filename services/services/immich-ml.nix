@@ -18,6 +18,7 @@ in
 
     container = {
       id = 128;
+      memory = "4g";
       entrypoint = [ (lib.getExe pkgs.immich-machine-learning) ];
       volumes = [
         {

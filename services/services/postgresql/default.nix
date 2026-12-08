@@ -98,6 +98,7 @@ in
   polpetta.services.${name} = {
     container = {
       inherit id;
+      memory = "4g";
 
       userName = "postgres";
       # Keep the client tools available by name for maintenance via nerdctl exec.

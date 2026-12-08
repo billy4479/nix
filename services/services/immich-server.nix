@@ -28,6 +28,7 @@ in
       entrypoint = [ (lib.getExe pkgs.immich) ];
 
       id = 3;
+      memory = "4g";
       volumes = [
         {
           hostPath = "${baseHDDDir}/upload";

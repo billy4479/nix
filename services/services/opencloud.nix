@@ -46,6 +46,7 @@ in
   polpetta.services.${name} = {
     container = {
       id = 14;
+      memory = "2g";
 
       environment = {
         OC_CONFIG_DIR = "/etc/opencloud";

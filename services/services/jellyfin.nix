@@ -87,6 +87,7 @@ in
       ];
 
       id = containerId;
+      memory = "4g";
 
       # Steady-state usage is ~130MB and concurrent transcodes can spike well
       # beyond that during long viewing sessions.
