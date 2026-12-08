@@ -25,6 +25,29 @@ fn is_root() -> bool {
         .unwrap_or(false)
 }
 
+fn allowed_container_names() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = ALLOWED_CONTAINERS
+        .lines()
+        .filter_map(|line| line.split_once('\t').map(|(name, _)| name))
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+fn usage_text() -> String {
+    format!(
+        "Usage: sudo exec-in-container <container> <command> [args...]\n\
+         \n\
+         Runs <command> inside a serverone nerdctl container as its configured container user.\n\
+         Stdin is forwarded without a TTY (non-interactive). For logs, use:\n\
+         \n\
+           journalctl -u nerdctl-<container>.service\n\
+         \n\
+         Allowed containers: {}\n",
+        allowed_container_names().join(", ")
+    )
+}
+
 fn user_for(container: &OsStr) -> Option<&'static str> {
     let container = container.to_str()?;
 
@@ -58,21 +81,28 @@ fn nerdctl_command(
 }
 
 fn main() -> ExitCode {
+    let mut args = env::args_os().skip(1);
+    let Some(first) = args.next() else {
+        eprint!("{}", usage_text());
+        return ExitCode::from(2);
+    };
+    if first == OsStr::new("--help") || first == OsStr::new("-h") {
+        print!("{}", usage_text());
+        return ExitCode::SUCCESS;
+    }
     if !is_root() {
         eprintln!("exec-in-container: must be run as root (use sudo)");
         return ExitCode::from(77);
     }
-    let mut args = env::args_os().skip(1);
-    let Some(container) = args.next() else {
-        eprintln!("exec-in-container: no container supplied");
-        return ExitCode::from(2);
-    };
+    let container = first;
     let Some(command) = args.next() else {
         eprintln!("exec-in-container: no command supplied");
         return ExitCode::from(2);
     };
     let Some(user) = user_for(&container) else {
-        eprintln!("exec-in-container: container is not allowed");
+        eprintln!(
+            "exec-in-container: container is not allowed (run 'exec-in-container --help' to list allowed containers)"
+        );
         return ExitCode::from(1);
     };
 
@@ -182,5 +212,17 @@ mod tests {
         assert_eq!(user_for(OsStr::new(name)), Some(user));
         assert_eq!(user_for(OsStr::new("not-configured")), None);
         assert_eq!(user_for(&OsString::from_vec(vec![0x80])), None);
+    }
+
+    #[test]
+    fn usage_lists_allowed_containers_and_journalctl_hint() {
+        let usage = usage_text();
+        let names = allowed_container_names();
+
+        assert!(!names.is_empty());
+        assert!(usage.contains("journalctl -u nerdctl-<container>.service"));
+        for name in names {
+            assert!(usage.contains(name), "usage missing container {name}");
+        }
     }
 }
