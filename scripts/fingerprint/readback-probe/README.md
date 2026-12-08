@@ -133,7 +133,7 @@ for the final capture. The same placements feed both gradient baselines and
 the community matcher, with and without subtraction of the untouched frame.
 The report logs only
 aggregate image statistics and comparison scores. See
-[the experiment notes](../../../docs/FINGERPRINT-OEM-CAPTURE.md).
+[the fingerprint overview](../README.md).
 
 Use `--identify` for one read of the four-byte OEM chip identification
 register after the firmware preflight. It reports the chip ID only.
