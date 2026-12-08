@@ -22,7 +22,7 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "t3code-desktop";
-  inherit (t3code) version src;
+  inherit (t3code) version src prePatch;
 
   pnpmWorkspaces = t3code.pnpmWorkspaces ++ [ "@t3tools/desktop..." ];
   pnpmDeps = fetchPnpmDeps {
@@ -30,12 +30,13 @@ stdenv.mkDerivation (finalAttrs: {
       pname
       version
       src
+      prePatch
       pnpmWorkspaces
       ;
     pnpm = pnpm_12;
     fetcherVersion = 5;
     pnpmInstallFlags = t3code.pnpmFetchFlags;
-    hash = "sha256-8Rbdna0EKIrXuxq39KLPI5v9fnBa5+4WAPNrrxffdys=";
+    hash = "sha256-tPs61LLG7IYK+/TR8qiIiGZxTxbJveIZu9yNiAuUeD4=";
   };
 
   strictDeps = true;

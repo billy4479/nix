@@ -22,13 +22,13 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "t3code";
-  version = "0.1.13";
+  version = "0.1.15";
 
   src = fetchFromGitHub {
     owner = "pingdotgg";
     repo = "t3code";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-Frk9YQmkR5MrIo0+eMmYqFkit/Y2tf3JkOXy1c6srbs=";
+    hash = "sha256-Xuey54cYbOaXg3RCbqgC+3+DKx/f56zhJ5CGxtPRR+I=";
   };
 
   pnpmWorkspaces = [
@@ -50,13 +50,25 @@ stdenv.mkDerivation (finalAttrs: {
       pname
       version
       src
+      prePatch
       pnpmWorkspaces
       ;
     pnpm = pnpm_12;
     fetcherVersion = 5;
     pnpmInstallFlags = finalAttrs.pnpmFetchFlags;
-    hash = "sha256-nykQz3Z4AwiyfCT6qLQ8+rDVV472yXKoQ6uzOZfxXtk=";
+    hash = "sha256-0AIxfoqPB+p4eEvOtOrZ6Fas+se9NBuKUPCfRqOxDvI=";
   };
+
+  # pnpm 12.26+ resolves `catalog:` before matching versioned overrides like
+  # `undici@^8: catalog:`, writing the resolved version into pnpm-lock.yaml.
+  # pnpm 12.9 in Nixpkgs matches the literal `catalog:` specifier instead.
+  prePatch = # sh
+    ''
+      undiciVersion=$(sed -n 's/^  undici: *//p' pnpm-workspace.yaml)
+      test -n "$undiciVersion"
+      substituteInPlace apps/server/package.json \
+        --replace-fail '"undici": "catalog:"' "\"undici\": \"$undiciVersion\""
+    '';
 
   nativeBuildInputs = [
     nodejs_26
