@@ -48,7 +48,7 @@ in
     id = 6;
     cmd = [
       "-e"
-      "/dev/stdout"
+      "stderr"
       "-g"
       "daemon off;"
     ];
@@ -88,6 +88,11 @@ in
         hostPath = certsDir;
         sharedDataset = "certificates";
         containerPath = "/certs/";
+        readOnly = true;
+      }
+      {
+        hostPath = "/run/systemd/journal/dev-log";
+        containerPath = "/dev/log";
         readOnly = true;
       }
     ];
