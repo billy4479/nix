@@ -1,0 +1,48 @@
+# Attic Binary Cache (`attic.polpetta.online`)
+
+Self-hosted Nix binary cache running on `serverone` via [`services/services/attic.nix`](../services/services/attic.nix).
+
+## Overview
+
+- **Endpoint:** `https://attic.polpetta.online` (cache name `main`), `access = "tailnet"` (LAN + Tailscale only).
+- **Storage & DB:** SQLite database and local NAR chunks stored under `/mnt/HDD/apps/attic` (`hdd_pool/apps/attic`), with automatic Attic garbage collection keeping paths for `3 months`.
+- **Pulling:** The `main` cache is public inside the tailnet, so clients do not need a `netrc-file` to substitute from it. [`flake/caches.nix`](../flake/caches.nix) gates the cache behind `includeLocalCache` so GitHub Actions and `vps-proxy` never try to reach it.
+- **Pushing:** [`system/modules/attic-push.nix`](../system/modules/attic-push.nix) configures a non-blocking `post-build-hook` on `computerone`, `portatilo`, and `serverone`. Builds append `$OUT_PATHS` to `/var/lib/attic-push/queue`; `attic-push.service` (triggered by `attic-push.path` and retried every 15 minutes by `attic-push.timer`) uploads them asynchronously via `attic push`. Offline builds do not block and retry automatically when `serverone` is reachable again.
+
+## One-time bootstrap
+
+1. **Generate the RS256 JWT signing secret** and add it to `serverone.yaml` in `nix-secrets` under `attic.token-rs256-secret`:
+
+   ```sh
+   openssl genrsa -traditional 4096 | base64 -w0
+   ```
+
+2. **Deploy `serverone`** (`stage-serverone --activate`). While `localCachePublicKey` is `null` in [`flake/caches.nix`](../flake/caches.nix), the server starts cleanly without activating client pulls or pushes yet.
+
+3. **Mint an admin token and a shared fleet push token** on `serverone`:
+
+   ```sh
+   # Temporary admin token for creating the cache
+   sudo exec-in-container attic atticadm -f /etc/attic/server.toml make-token \
+     --sub admin --validity "1h" \
+     --pull "*" --push "*" --create-cache "*" --configure-cache "*" --configure-cache-retention "*"
+
+   # Long-lived push token shared by computerone, portatilo, and serverone
+   sudo exec-in-container attic atticadm -f /etc/attic/server.toml make-token \
+     --sub fleet-push --validity "10y" \
+     --pull "main" --push "main"
+   ```
+
+4. **Create the `main` cache** (using the temporary admin token from step 3) and inspect its public key:
+
+   ```sh
+   nix shell nixpkgs#attic-client
+   attic login polpetta https://attic.polpetta.online <ADMIN_TOKEN>
+   attic cache create main --public
+   attic cache info main
+   ```
+
+5. **Activate fleet pulling and pushing:**
+   - Add the `fleet-push` token from step 3 to `serverone.yaml`, `computerone.yaml`, and `portatilo.yaml` in `nix-secrets` under `attic.push-token`.
+   - Set `localCachePublicKey` in [`flake/caches.nix`](../flake/caches.nix) to the `Public Key` printed by `attic cache info main` (e.g. `"main:..."`).
+   - Deploy `serverone`, `computerone`, and `portatilo`.

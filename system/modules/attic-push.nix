@@ -1,0 +1,150 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.polpetta.atticPush;
+  queueDir = "/var/lib/attic-push/queue";
+
+  enqueueHook = pkgs.writeShellApplication {
+    name = "attic-post-build-enqueue";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = # sh
+      ''
+        set -eu
+        [ -n "''${OUT_PATHS:-}" ] || exit 0
+        mkdir -p ${lib.escapeShellArg queueDir}
+        tmp="$(mktemp ${lib.escapeShellArg "${queueDir}/.enqueue.XXXXXX"})"
+        # shellcheck disable=SC2086
+        printf '%s\n' $OUT_PATHS >"$tmp"
+        mv "$tmp" "${queueDir}/$(date +%s%N)-$$.paths"
+      '';
+  };
+
+  pushWorker = pkgs.writeShellApplication {
+    name = "attic-push-worker";
+    runtimeInputs = [
+      pkgs.attic-client
+      pkgs.coreutils
+      pkgs.curl
+      pkgs.findutils
+    ];
+    text = # sh
+      ''
+        set -euo pipefail
+
+        queue_dir=${lib.escapeShellArg queueDir}
+        [ -d "$queue_dir" ] || exit 0
+
+        # Drop stale queue files older than 7 days so offline machines do not
+        # accumulate unbounded entries.
+        find "$queue_dir" -maxdepth 1 -type f -name '*.paths' -mtime +7 -delete
+
+        mapfile -t files < <(find "$queue_dir" -maxdepth 1 -type f -name '*.paths' | sort)
+        [ "''${#files[@]}" -gt 0 ] || exit 0
+
+        token_file=${lib.escapeShellArg config.sops.secrets.attic-push-token.path}
+        if [ ! -s "$token_file" ]; then
+          echo "Attic push token missing or empty at $token_file; skipping upload." >&2
+          exit 0
+        fi
+
+        # Fast reachability probe (Attic returns 404 on /; any HTTP status means
+        # the server is reachable over LAN/tailnet).
+        if ! curl -sS --max-time 3 -o /dev/null ${lib.escapeShellArg "${cfg.endpoint}/"}; then
+          echo "Attic server ${cfg.endpoint} is unreachable; keeping ''${#files[@]} queued batch(es)." >&2
+          exit 0
+        fi
+
+        export XDG_CONFIG_HOME="''${RUNTIME_DIRECTORY:-/run/attic-push}"
+        install -d -m 0700 "$XDG_CONFIG_HOME/attic"
+        token="$(tr -d '\r\n' <"$token_file")"
+        (
+          umask 077
+          cat >"$XDG_CONFIG_HOME/attic/config.toml" <<EOF
+        default-server = "polpetta"
+
+        [servers.polpetta]
+        endpoint = "${cfg.endpoint}"
+        token = "$token"
+        EOF
+        )
+
+        # Deduplicate queued store paths and skip any that were already GC'd.
+        existing=()
+        while IFS= read -r path; do
+          [ -n "$path" ] && [ -e "$path" ] && existing+=("$path")
+        done < <(sort -u "''${files[@]}")
+
+        if [ "''${#existing[@]}" -gt 0 ]; then
+          if ! printf '%s\n' "''${existing[@]}" | attic push --stdin "polpetta:${cfg.cache}"; then
+            echo "attic push failed; keeping queued batch(es) for retry." >&2
+            exit 0
+          fi
+        fi
+
+        rm -f -- "''${files[@]}"
+      '';
+  };
+in
+{
+  options.polpetta.atticPush = {
+    enable = lib.mkEnableOption "non-blocking post-build-hook pushing to Attic";
+
+    endpoint = lib.mkOption {
+      type = lib.types.str;
+      default = "https://attic.polpetta.online";
+      description = "Attic server endpoint URL.";
+    };
+
+    cache = lib.mkOption {
+      type = lib.types.str;
+      default = "main";
+      description = "Attic cache name to push to.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    sops.secrets.attic-push-token.key = "attic/push-token";
+
+    nix.settings.post-build-hook = lib.getExe enqueueHook;
+
+    systemd.tmpfiles.rules = [
+      "d ${queueDir} 0755 root root -"
+    ];
+
+    systemd.services.attic-push = {
+      description = "Upload locally built Nix store paths to Attic";
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = lib.getExe pushWorker;
+        RuntimeDirectory = "attic-push";
+        RuntimeDirectoryMode = "0700";
+        Nice = 10;
+        IOSchedulingClass = "idle";
+      };
+    };
+
+    systemd.paths.attic-push = {
+      description = "Trigger Attic upload when Nix builds enqueue store paths";
+      wantedBy = [ "multi-user.target" ];
+      pathConfig = {
+        PathChanged = queueDir;
+        Unit = "attic-push.service";
+      };
+    };
+
+    systemd.timers.attic-push = {
+      description = "Retry queued Attic uploads periodically (e.g. after coming back online)";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "2min";
+        OnUnitInactiveSec = "15min";
+      };
+    };
+  };
+}

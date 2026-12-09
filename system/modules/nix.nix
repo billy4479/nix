@@ -1,12 +1,24 @@
 {
   flakeInputs,
   extraConfig,
+  lib,
   ...
 }:
+let
+  caches = import ../../flake/caches.nix {
+    cudaSupport = extraConfig.hasCuda;
+    includeLocalCache = true;
+  };
+in
 {
   imports = [
     flakeInputs.determinate.nixosModules.default
+    ./attic-push.nix
   ];
+
+  # Enable automatic post-build pushing once the local Attic cache is configured
+  # in flake/caches.nix (i.e. after serverone bootstrap).
+  polpetta.atticPush.enable = lib.any (lib.hasPrefix "https://attic.polpetta.online/") caches.substituters;
 
   # Periodic cleanup with nh instead of the plain `nix.gc` job: besides
   # collecting unreachable store paths, it also drops old generations,
@@ -27,7 +39,7 @@
       flake = flakeInputs.nixpkgs;
     };
 
-    settings = (import ../../flake/caches.nix { cudaSupport = extraConfig.hasCuda; }) // {
+    settings = caches // {
       # Enable flakes
       experimental-features = [
         "nix-command"
