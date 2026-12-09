@@ -60,8 +60,7 @@ let
           wait "''${children[@]}" 2>/dev/null || true
         }
         trap cleanup EXIT
-        trap 'exit 143' TERM
-        trap 'exit 130' INT
+        trap 'exit 0' TERM INT
         wait -n "''${children[@]}" || exit "$?"
         exit 1
       '';
