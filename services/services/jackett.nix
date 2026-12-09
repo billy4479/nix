@@ -9,6 +9,7 @@ in
     container = {
       entrypoint = [ (lib.getExe pkgs.jackett) ];
       environment = {
+        HOME = "/config";
         XDG_DATA_HOME = "/config";
         XDG_CONFIG_HOME = "/config";
       };

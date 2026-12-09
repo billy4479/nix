@@ -31,6 +31,7 @@ in
         "-data=/config"
       ];
       environment = {
+        HOME = "/config";
         XDG_CONFIG_HOME = "/config";
         RADARR__AUTH__METHOD = "External";
       };

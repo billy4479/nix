@@ -56,6 +56,7 @@ in
         config.sops.templates."immich-env".path
       ];
       environment = {
+        HOME = "/tmp";
         DB_USERNAME = "immich";
         DB_DATABASE_NAME = "immich";
         DB_PORT = "5432";

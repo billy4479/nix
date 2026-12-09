@@ -119,6 +119,8 @@ in
       ];
 
       environment = {
+        HOME = "/cache";
+        XDG_CACHE_HOME = "/cache";
         LIBVA_DRIVER_NAME = "iHD";
         LIBVA_DRIVERS_PATH = "${pkgs.intel-media-driver}/lib/dri:${pkgs.intel-vaapi-driver}/lib/dri";
       };

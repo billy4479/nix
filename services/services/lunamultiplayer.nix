@@ -92,6 +92,7 @@ in
       entrypoint = [ (lib.getExe pkgs.game-server-runner) ];
 
       environment = {
+        HOME = "/tmp";
         CONFIG_PATH = "/game-server-runner/config.toml";
         LUNAMULTIPLAYER_DIR = "/data";
       };

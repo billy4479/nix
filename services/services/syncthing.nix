@@ -19,6 +19,7 @@
       entrypoint = [ (lib.getExe pkgs.syncthing) ];
       environment = {
         HOME = "/var/syncthing";
+        XDG_CACHE_HOME = "/tmp";
         STHOMEDIR = "/var/syncthing/config";
         STGUIADDRESS = "0.0.0.0:8384";
       };

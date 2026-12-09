@@ -111,6 +111,8 @@ in
       # jdk's merged interior bin so `command = "java"` resolves
       # (see imageRoot above).
       environment = {
+        HOME = "/tmp";
+        XDG_CACHE_HOME = "/game-server-runner/cache";
         PATH = "/lib/openjdk/bin:/bin";
         CONFIG_PATH = "/game-server-runner/config.toml";
       };
