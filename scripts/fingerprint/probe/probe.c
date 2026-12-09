@@ -170,7 +170,14 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
       puts("result=unexpected_chip_stop");
       return 2;
     }
-    result = query(fd, NULL, QUERY_OTP, counter++, &reply);
+    for (unsigned int attempt = 0; attempt < 3; attempt++) {
+      sensor_pause(20);
+      result = query(fd, NULL, QUERY_OTP, counter++, &reply);
+      if (result == 0 && reply.length == OTP_SIZE)
+        break;
+      if (reply.ack)
+        break;
+    }
     printf("otp_ack=%s\notp_length=%zu\n", reply.ack ? "yes" : "no",
            reply.length);
     if (result != 0 || reply.length != OTP_SIZE) {
