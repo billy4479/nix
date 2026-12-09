@@ -273,7 +273,11 @@ pub fn setup_rootfs(cfg: &ContainerConfig) -> io::Result<()> {
         )?;
     }
 
-    for v in &cfg.volumes {
+    // Mount shallower container paths before deeper ones so nested mounts
+    // (e.g. a ro config file inside a rw directory) are never shadowed.
+    let mut volumes: Vec<_> = cfg.volumes.iter().collect();
+    volumes.sort_by_key(|v| v.container_path.components().count());
+    for v in volumes {
         let target = materialize_target(&new_root, &v.container_path)?;
         bind_mount(&v.host_path, &target, v.read_only)?;
     }
