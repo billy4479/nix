@@ -58,9 +58,57 @@ pkgs.testers.runNixOSTest {
       ];
 
       polpetta.containers = {
+        nginx = {
+          id = 6;
+          dns = null;
+          capabilities = [ "CAP_NET_BIND_SERVICE" ];
+          entrypoint = [ (lib.getExe pkgs.nginx) ];
+          cmd = [
+            "-e"
+            "stderr"
+            "-g"
+            "daemon off;"
+          ];
+          volumes = [
+            {
+              hostPath = toString (
+                pkgs.writeText "test-nginx.conf" # nginx
+                  ''
+                    worker_processes 1;
+                    pid /tmp/nginx.pid;
+                    error_log stderr warn;
+                    events {}
+                    http {
+                      client_body_temp_path /tmp/client_temp;
+                      proxy_temp_path /tmp/proxy_temp;
+                      fastcgi_temp_path /tmp/fastcgi_temp;
+                      uwsgi_temp_path /tmp/uwsgi_temp;
+                      scgi_temp_path /tmp/scgi_temp;
+                      access_log syslog:server=unix:/dev/log,tag=nginx,nohostname;
+                      server {
+                        listen 80;
+                        location /healthz {
+                          return 200 "ok\n";
+                        }
+                      }
+                    }
+                  ''
+              );
+              containerPath = "${pkgs.nginx}/conf/nginx.conf";
+              readOnly = true;
+            }
+            {
+              hostPath = "/run/systemd/journal/dev-log";
+              containerPath = "/dev/log";
+              readOnly = true;
+            }
+          ];
+        };
+
         web = {
           id = 10;
           dns = null;
+          useNginx = true;
           capabilities = [ "CAP_NET_BIND_SERVICE" ];
           ports = [ "8080:80/tcp" ];
           entrypoint = [
@@ -118,6 +166,7 @@ pkgs.testers.runNixOSTest {
 
   testScript = ''
     machine.wait_for_unit("all-containers.target")
+    machine.wait_for_unit("nginx.service")
     machine.wait_for_unit("web.service")
     machine.wait_for_unit("app.service")
     machine.wait_for_unit("dev.service")
@@ -125,6 +174,15 @@ pkgs.testers.runNixOSTest {
     # 1. CAP_NET_BIND_SERVICE + bridge IP + declarative nftables DNAT (localhost)
     machine.wait_until_succeeds("curl -fsS http://10.0.1.10:80/ >/dev/null")
     machine.wait_until_succeeds("curl -fsS http://127.0.0.1:8080/ >/dev/null")
+
+    # 1b. nginx under systemd logs access logs via /dev/log without ENXIO on /dev/stdout,
+    #     and restarting nginx does not tear down useNginx backend containers.
+    assert machine.succeed("curl -fsS http://10.0.1.6/healthz").strip() == "ok"
+    machine.wait_until_succeeds("journalctl -u nginx.service --no-pager | grep -q '/healthz'")
+    web_pid = machine.succeed("systemctl show -p MainPID --value web.service").strip()
+    machine.succeed("systemctl restart nginx.service")
+    machine.wait_for_unit("nginx.service")
+    assert machine.succeed("systemctl show -p MainPID --value web.service").strip() == web_pid
 
     # 2. exec-in-container runs as configured UID, preserves env, and enters UTS namespace
     assert machine.succeed("exec-in-container app id -u").strip() == "5011"
