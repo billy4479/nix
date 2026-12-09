@@ -6,6 +6,7 @@
 #include "session.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <mbedtls/platform_util.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/prctl.h>
@@ -100,6 +101,141 @@ static int query(int fd, FILE *raw, enum sensor_query kind, uint16_t sequence,
   return collect_reply(fd, raw, kind, parser);
 }
 
+/* Identify chip 2504, read 64-byte OTP calibration, and (unless identify or
+ * calibration-only) run the OEM init_FPSensor sequence:
+ * A2 reset -> 82/A6 -> D5 unlock -> 97 driver state -> A2 -> 70 -> 98 -> 90.
+ * Returns -1 to continue into TLS/capture, or a process exit code (>= 0). */
+static int configure_sensor(int fd, uint16_t *counter, bool identify,
+                            bool calibration, bool configured) {
+  struct readback_parser reply;
+  if (configured) {
+    if (sensor_send(fd, QUERY_SENSOR_RESET, (*counter)++, 0) != 0) {
+      puts("result=sensor_reset_failed");
+      return 1;
+    }
+    sensor_pause(50);
+  }
+  int result = query(fd, NULL, QUERY_CHIP_ID, (*counter)++, &reply);
+  if ((result != 0 || reply.length != 4) && configured) {
+    /* Recover if a previous run left the MCU in SetDriverState(0). */
+    if (sensor_send(fd, QUERY_DRIVER_STATE_ON, (*counter)++, 0) == 0) {
+      sensor_pause(50);
+      result = query(fd, NULL, QUERY_CHIP_ID, (*counter)++, &reply);
+    }
+  }
+  if (result != 0 || reply.length != 4) {
+    puts("result=chip_id_unavailable");
+    return result == 0 ? 2 : result;
+  }
+  unsigned int chip = (unsigned int)reply.data[2] << 8 | reply.data[1];
+  printf("chip_id=%04x\n", chip);
+  if (identify) {
+    puts("result=chip_id_read");
+    return 0;
+  }
+  if (chip != 0x2504) {
+    puts("result=unexpected_chip_stop");
+    return 2;
+  }
+  for (unsigned int attempt = 0; attempt < 3; attempt++) {
+    sensor_pause(20);
+    result = query(fd, NULL, QUERY_OTP, (*counter)++, &reply);
+    if ((result == 0 && reply.length == OTP_SIZE) || reply.ack)
+      break;
+  }
+  printf("otp_ack=%s\notp_length=%zu\n", reply.ack ? "yes" : "no",
+         reply.length);
+  if (result != 0 || reply.length != OTP_SIZE) {
+    puts("result=calibration_unavailable");
+    return result == 0 ? 2 : result;
+  }
+  if (calibration) {
+    /* Report the relevant inputs without logging the whole OTP block. */
+    printf("otp_tcode=%02x,%02x,%02x\n", reply.data[42], reply.data[43],
+           reply.data[45]);
+    printf("otp_dac=%02x,%02x,%02x,%02x\n", reply.data[46], reply.data[47],
+           reply.data[48], reply.data[49]);
+    puts("result=calibration_read");
+    return 0;
+  }
+
+  uint8_t otp[OTP_SIZE];
+  uint8_t dac_packet[DAC_PACKET_SIZE];
+  uint8_t packet[CONFIG_PACKET_SIZE];
+  memcpy(otp, reply.data, OTP_SIZE);
+  int exit_code = -1;
+  if (!sensor_dac_packet(otp, 0, dac_packet) ||
+      !sensor_configuration(otp, 0, packet)) {
+    puts("result=otp_calibration_integrity_failed");
+    exit_code = 2;
+    goto out;
+  }
+  if (sensor_send(fd, QUERY_TLS_END, (*counter)++, 0) != 0) {
+    puts("result=tls_initial_cleanup_failed");
+    exit_code = 1;
+    goto out;
+  }
+  sensor_pause(100);
+  if (sensor_send(fd, QUERY_DRIVER_STATE_ON, (*counter)++, 0) != 0) {
+    puts("result=driver_state_failed");
+    exit_code = 1;
+    goto out;
+  }
+  sensor_pause(10);
+  if (sensor_send(fd, QUERY_SENSOR_RESET, (*counter)++, 0) != 0) {
+    puts("result=sensor_reset_failed");
+    exit_code = 1;
+    goto out;
+  }
+  sensor_pause(50);
+  if (sensor_send(fd, QUERY_IDLE, (*counter)++, 0) != 0) {
+    puts("result=idle_transfer_failed");
+    exit_code = 1;
+    goto out;
+  }
+  for (unsigned int attempt = 0; attempt < 3; attempt++) {
+    sensor_pause(20);
+    sensor_dac_packet(otp, (*counter)++, dac_packet);
+    if (sensor_write_fragment(fd, dac_packet, sizeof(dac_packet)) != 0) {
+      puts("result=dac_transfer_failed");
+      exit_code = 1;
+      goto out;
+    }
+    result = collect_reply(fd, NULL, QUERY_DAC, &reply);
+    if (result == 0 || reply.ack)
+      break;
+  }
+  printf("dac_ack=%s\ndac_reply_length=%zu\n", reply.ack ? "yes" : "no",
+         reply.length);
+  if (reply.length)
+    printf("dac_status=%u\n", reply.data[0]);
+  for (unsigned int attempt = 0; attempt < 3; attempt++) {
+    sensor_pause(20);
+    sensor_configuration(otp, (*counter)++, packet);
+    if (sensor_write_fragment(fd, packet, sizeof(packet)) != 0) {
+      puts("result=configuration_transfer_failed");
+      exit_code = 1;
+      goto out;
+    }
+    result = collect_reply(fd, NULL, QUERY_CONFIGURATION, &reply);
+    if (result == 0 || reply.ack)
+      break;
+  }
+  printf("configuration_ack=%s\nconfiguration_reply_length=%zu\n",
+         reply.ack ? "yes" : "no", reply.length);
+  if (reply.length)
+    printf("configuration_status=%u\n", reply.data[0]);
+  if (result != 0 || !reply.length || reply.data[0] != 1) {
+    puts("result=configuration_unconfirmed");
+    exit_code = result == 0 ? 2 : result;
+    goto out;
+  }
+  puts("result=configuration_accepted");
+out:
+  mbedtls_platform_zeroize(otp, sizeof(otp));
+  return exit_code;
+}
+
 static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
                bool handshake, bool capture, bool compare, bool preview,
                bool identify, bool calibration, bool configured) {
@@ -140,130 +276,9 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
   }
   puts("firmware=GF_ITE_EC_20066");
   if (identify || calibration || configured) {
-    if (configured) {
-      /* OEM init_FPSensor resets the sensor die (0xA2) before 0x82/0xA6 so
-       * OTP can be read even if the sensor is already configured. */
-      if (sensor_send(fd, QUERY_SENSOR_RESET, counter++, 0) != 0) {
-        puts("result=sensor_reset_failed");
-        return 1;
-      }
-      sensor_pause(50);
-    }
-    result = query(fd, NULL, QUERY_CHIP_ID, counter++, &reply);
-    if ((result != 0 || reply.length != 4) && configured) {
-      /* Recover if a previous run left the MCU in SetDriverState(0). */
-      if (sensor_send(fd, QUERY_DRIVER_STATE_ON, counter++, 0) == 0) {
-        sensor_pause(50);
-        result = query(fd, NULL, QUERY_CHIP_ID, counter++, &reply);
-      }
-    }
-    if (result != 0 || reply.length != 4) {
-      puts("result=chip_id_unavailable");
-      return result == 0 ? 2 : result;
-    }
-    unsigned int chip = (unsigned int)reply.data[2] << 8 | reply.data[1];
-    printf("chip_id=%04x\n", chip);
-    if (identify) {
-      puts("result=chip_id_read");
-      return 0;
-    }
-    if (chip != 0x2504) {
-      puts("result=unexpected_chip_stop");
-      return 2;
-    }
-    for (unsigned int attempt = 0; attempt < 3; attempt++) {
-      sensor_pause(20);
-      result = query(fd, NULL, QUERY_OTP, counter++, &reply);
-      if (result == 0 && reply.length == OTP_SIZE)
-        break;
-      if (reply.ack)
-        break;
-    }
-    printf("otp_ack=%s\notp_length=%zu\n", reply.ack ? "yes" : "no",
-           reply.length);
-    if (result != 0 || reply.length != OTP_SIZE) {
-      puts("result=calibration_unavailable");
-      return result == 0 ? 2 : result;
-    }
-    if (calibration) {
-      /* Report the relevant inputs without logging the whole OTP block. */
-      printf("otp_tcode=%02x,%02x,%02x\n", reply.data[42], reply.data[43],
-             reply.data[45]);
-      printf("otp_dac=%02x,%02x,%02x,%02x\n", reply.data[46], reply.data[47],
-             reply.data[48], reply.data[49]);
-      puts("result=calibration_read");
-      return 0;
-    }
-    uint8_t packet[CONFIG_PACKET_SIZE];
-    uint8_t dac_packet[DAC_PACKET_SIZE];
-    /* Reserve counters on demand for D5, 97, A2, 70, 98 (<=3), 90 (<=3). */
-    if (!sensor_dac_packet(reply.data, 0, dac_packet) ||
-        !sensor_configuration(reply.data, 0, packet)) {
-      puts("result=otp_calibration_integrity_failed");
-      return 2;
-    }
-    uint8_t otp[OTP_SIZE];
-    memcpy(otp, reply.data, OTP_SIZE);
-    /* Read calibration while the reader is still in the state used by
-     * the standalone register probe, then end any previous session. */
-    if (sensor_send(fd, QUERY_TLS_END, counter++, 0) != 0) {
-      puts("result=tls_initial_cleanup_failed");
-      return 1;
-    }
-    sensor_pause(100);
-    if (sensor_send(fd, QUERY_DRIVER_STATE_ON, counter++, 0) != 0) {
-      puts("result=driver_state_failed");
-      return 1;
-    }
-    sensor_pause(10);
-    /* OEM init_FPSensor sequence: A2 reset -> 0x70 idle -> 0x98 SetDac -> 0x90.
-     */
-    if (sensor_send(fd, QUERY_SENSOR_RESET, counter++, 0) != 0) {
-      puts("result=sensor_reset_failed");
-      return 1;
-    }
-    sensor_pause(50);
-    if (sensor_send(fd, QUERY_IDLE, counter++, 0) != 0) {
-      puts("result=idle_transfer_failed");
-      return 1;
-    }
-    for (unsigned int attempt = 0; attempt < 3; attempt++) {
-      sensor_pause(20);
-      sensor_dac_packet(otp, counter++, dac_packet);
-      if (sensor_write_fragment(fd, dac_packet, sizeof(dac_packet)) != 0) {
-        puts("result=dac_transfer_failed");
-        return 1;
-      }
-      result = collect_reply(fd, NULL, QUERY_DAC, &reply);
-      if (result == 0 || reply.ack)
-        break;
-    }
-    printf("dac_ack=%s\ndac_reply_length=%zu\n", reply.ack ? "yes" : "no",
-           reply.length);
-    if (reply.length)
-      printf("dac_status=%u\n", reply.data[0]);
-    for (unsigned int attempt = 0; attempt < 3; attempt++) {
-      sensor_pause(20);
-      sensor_configuration(otp, counter++, packet);
-      if (sensor_write_fragment(fd, packet, sizeof(packet)) != 0) {
-        puts("result=configuration_transfer_failed");
-        return 1;
-      }
-      result = collect_reply(fd, NULL, QUERY_CONFIGURATION, &reply);
-      if (result == 0 || reply.ack)
-        break;
-    }
-    printf("configuration_ack=%s\nconfiguration_reply_length=%zu\n",
-           reply.ack ? "yes" : "no", reply.length);
-    if (reply.length)
-      printf("configuration_status=%u\n", reply.data[0]);
-    /* The OEM completion handler checks the first byte and ignores any
-     * remaining payload. Some firmware includes additional fields. */
-    if (result != 0 || !reply.length || reply.data[0] != 1) {
-      puts("result=configuration_unconfirmed");
-      return result == 0 ? 2 : result;
-    }
-    puts("result=configuration_accepted");
+    int cfg = configure_sensor(fd, &counter, identify, calibration, configured);
+    if (cfg >= 0)
+      return cfg;
   }
   if (hello_only || handshake) {
     if (capture && !configured) {
@@ -345,6 +360,8 @@ int main(int argc, char **argv) {
          "--calibration reads the OEM calibration inputs for chip 2504.\n"
          "--compare-configured sends the calibrated OEM configuration once "
          "before comparison.\n"
+         "--preview captures one touched and one untouched configured frame "
+         "as private 80x61 PGMs.\n"
          "Requires a private output directory. No GPIO requests, reset, "
          "configuration,\n"
          "enrollment, key upload or fallback. --capture-one uses IRQ input\n"

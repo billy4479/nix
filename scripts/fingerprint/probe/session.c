@@ -285,12 +285,14 @@ static int collect_image(struct link *io, int irq, bool *plain) {
   return expected && io->length == expected ? 0 : -1;
 }
 
-/* Send OEM UnlockTls (0xD4, 0x20c58) and wait up to 200 ms for its B0 ACK. */
-static int send_unlock_tls(struct link *io, bool *acked) {
-  *acked = false;
-  if (sensor_send(io->fd, QUERY_TLS_READY, io->counter++, 0) != 0)
+/* Send a command that expects a B0 ACK and wait up to 200 ms for it. */
+static int send_and_await_ack(struct link *io, enum sensor_query query,
+                              bool *acked) {
+  if (acked)
+    *acked = false;
+  if (sensor_send(io->fd, query, io->counter++, 0) != 0)
     return -1;
-  struct readback_parser reply = {.query = QUERY_TLS_READY};
+  struct readback_parser reply = {.query = query};
   sensor_pause(5);
   for (unsigned int i = 0; i < 20; i++) {
     uint8_t status[4], window[256];
@@ -300,7 +302,8 @@ static int send_unlock_tls(struct link *io, bool *acked) {
     if (readback_feed(&reply, window, sizeof(window)) != 0)
       return -1;
     if (reply.ack) {
-      *acked = true;
+      if (acked)
+        *acked = true;
       return 0;
     }
     sensor_pause(10);
@@ -370,7 +373,7 @@ static int prepare_capture(struct link *io) {
    * send 0xD4 (UnlockTls) with ACK, then poll GetMcuState up to 3 times. */
   sensor_pause(20);
   bool acked = false;
-  if (send_unlock_tls(io, &acked) != 0) {
+  if (send_and_await_ack(io, QUERY_TLS_READY, &acked) != 0) {
     puts("result=capture_session_setup_failed");
     return -1;
   }
@@ -397,7 +400,7 @@ static int prepare_capture(struct link *io) {
     if (state[1] & 8) {
       /* OEM 0x2375b: mcu is still locked, unlock it. */
       sensor_pause(10);
-      if (send_unlock_tls(io, &acked) != 0) {
+      if (send_and_await_ack(io, QUERY_TLS_READY, &acked) != 0) {
         puts("result=capture_session_setup_failed");
         return -1;
       }
@@ -476,25 +479,9 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls,
   return valid ? 0 : -1;
 }
 
-/* Send OEM setmode idle (0x70) and drain its B0 ACK so the sensor does not
- * stay powered in continuous Image mode between captures. */
+/* Return sensor to OEM idle mode (0x70) between consecutive captures. */
 static int send_idle(struct link *io) {
-  if (sensor_send(io->fd, QUERY_IDLE, io->counter++, 0) != 0)
-    return -1;
-  struct readback_parser reply = {.query = QUERY_IDLE};
-  sensor_pause(5);
-  for (unsigned int i = 0; i < 20; i++) {
-    uint8_t status[4], window[256];
-    if (sensor_read_mailbox(io->fd, status, window) != 0)
-      return -1;
-    reply.used = 0;
-    if (readback_feed(&reply, window, sizeof(window)) != 0)
-      return -1;
-    if (reply.ack)
-      return 0;
-    sensor_pause(10);
-  }
-  return 0;
+  return send_and_await_ack(io, QUERY_IDLE, NULL);
 }
 
 static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
