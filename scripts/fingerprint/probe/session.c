@@ -420,8 +420,18 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls,
     return -1;
   }
   puts("capture_irq_input=279");
-  /* The bare image request already produced a C0 frame. Avoid the optional
-   * ImageBase sequence, whose delayed replies can block this request. */
+  /* Match reference SCHED_FINGER (0x34 -> 0x36 -> 0x20) so the sensor enters
+   * FDT/finger-mode before imaging. */
+  uint16_t c34 = io->counter++;
+  const uint8_t arm34[] = {0xcc, 0xf2, c34,  c34 >> 8, 0xa0, 0x12, 0x00,
+                           0xb2, 0x34, 0x0f, 0x00,     0x0a, 0x01, 0x80,
+                           0x89, 0x80, 0xa7, 0x80,     0x8a, 0x80, 0x92,
+                           0x80, 0x81, 0x80, 0x90,     0xff, 0x00, 0x00};
+  uint16_t c36 = io->counter++;
+  const uint8_t mode36[] = {0xcc, 0xf2, c36,  c36 >> 8, 0xa0, 0x12, 0x00,
+                            0xb2, 0x36, 0x0f, 0x00,     0x09, 0x01, 0x80,
+                            0xb0, 0x80, 0xc1, 0x80,     0xa7, 0x80, 0xb8,
+                            0x80, 0xad, 0x80, 0xbe,     0x20, 0x00, 0x00};
   uint16_t counter = io->counter++;
   const uint8_t cmd[] = {
       0xcc, 0xf2, counter, counter >> 8, 0xa0, 6, 0, 0xa6, 0x20, 3,
@@ -429,10 +439,16 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls,
   io->start = sensor_milliseconds();
   io->length = io->consumed = 0;
   bool plain = false;
-  int ret =
-      io->start < 0 || sensor_write_fragment(io->fd, cmd, sizeof(cmd)) != 0
-          ? -1
-          : collect_image(io, irq, &plain);
+  int ret = -1;
+  if (io->start >= 0 &&
+      sensor_write_fragment(io->fd, arm34, sizeof(arm34)) == 0) {
+    sensor_pause(30);
+    if (sensor_write_fragment(io->fd, mode36, sizeof(mode36)) == 0) {
+      sensor_pause(30);
+      if (sensor_write_fragment(io->fd, cmd, sizeof(cmd)) == 0)
+        ret = collect_image(io, irq, &plain);
+    }
+  }
   close(irq);
   if (plain) {
     bool skipped = !ret && io->input[IMAGE_BODY - 1] == 0x88;
