@@ -7,6 +7,16 @@ pkgs.testers.runNixOSTest {
     let
       execInContainer = pkgs.callPackage ../containers/exec-in-container {
         allowedContainers = lib.mapAttrs (_: c: c.uid) config.polpetta.containers;
+        containerEnvs = lib.mapAttrs (
+          _: c:
+          c.environment
+          // {
+            PATH = c.environment.PATH or "/bin:/usr/bin";
+          }
+          // lib.optionalAttrs c.hostNixDaemon {
+            NIX_REMOTE = "daemon";
+          }
+        ) config.polpetta.containers;
       };
     in
     {
@@ -51,7 +61,6 @@ pkgs.testers.runNixOSTest {
         web = {
           id = 10;
           dns = null;
-          readOnlyRootfs = true;
           capabilities = [ "CAP_NET_BIND_SERVICE" ];
           ports = [ "8080:80/tcp" ];
           entrypoint = [
@@ -67,7 +76,9 @@ pkgs.testers.runNixOSTest {
         app = {
           id = 11;
           dns = null;
-          readOnlyRootfs = false;
+          environment = {
+            HOME = "/data";
+          };
           volumes = [
             {
               hostPath = "/var/lib/test-app-data";
@@ -84,9 +95,13 @@ pkgs.testers.runNixOSTest {
         dev = {
           id = 12;
           dns = null;
-          readOnlyRootfs = true;
           hostNixDaemon = true;
-          copyToRoot = [ pkgs.nix ];
+          copyToRoot = [
+            pkgs.nix
+            # Regression test: a buildEnv symlink at /etc/nix must not fail
+            # HostDaemon bind-mounts of /etc/nix/{nix.conf,registry.json}.
+            (pkgs.writeTextDir "/etc/nix/nix.conf" "experimental-features = nix-command\n")
+          ];
           entrypoint = [ "/bin/sh" ];
           cmd = [
             "-c"
@@ -106,21 +121,29 @@ pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds("curl -fsS http://10.0.1.10:80/ >/dev/null")
     machine.wait_until_succeeds("curl -fsS http://127.0.0.1:8080/ >/dev/null")
 
-    # 2. exec-in-container runs as configured UID inside container namespaces
+    # 2. exec-in-container runs as configured UID, preserves env, and enters UTS namespace
     assert machine.succeed("exec-in-container app id -u").strip() == "5011"
     assert machine.succeed("exec-in-container web id -u").strip() == "5010"
+    assert machine.succeed("exec-in-container app sh -c 'printf %s \"$HOME\"'").strip() == "/data"
+    assert machine.succeed("exec-in-container app uname -n").strip() == "app"
+    assert machine.succeed("exec-in-container web uname -n").strip() == "web"
 
-    # 3. readOnlyRootfs=true blocks rootfs writes; app can write to /tmp and its volume
+    # 3. All containers have a read-only rootfs; /tmp and volumes remain writable
     machine.fail("exec-in-container web touch /should-fail")
+    machine.fail("exec-in-container app touch /should-fail")
     machine.succeed("exec-in-container app touch /tmp/ephemeral-ok")
     machine.succeed("exec-in-container app touch /data/persisted")
     machine.succeed("test -f /var/lib/test-app-data/persisted")
 
-    # 4. Closure-only /nix/store isolation: host-only pkgs.hello is invisible inside app
+    # 4. /proc keeps non-PID system info (/proc/meminfo, /proc/cpuinfo) readable
+    machine.succeed("exec-in-container app test -r /proc/meminfo")
+    machine.succeed("exec-in-container app test -r /proc/cpuinfo")
+
+    # 5. Closure-only /nix/store isolation: host-only pkgs.hello is invisible inside app
     hello_path = machine.succeed("readlink -f $(command -v hello)").strip()
     machine.fail(f"exec-in-container app test -e {hello_path}")
 
-    # 5. hostNixDaemon container can talk to host nix-daemon as untrusted user
+    # 6. hostNixDaemon container can talk to host nix-daemon as untrusted user
     machine.succeed("exec-in-container dev /bin/nix store ping --store daemon")
   '';
 }
