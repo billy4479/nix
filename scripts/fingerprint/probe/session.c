@@ -476,6 +476,27 @@ static int capture_image(struct link *io, mbedtls_ssl_context *tls,
   return valid ? 0 : -1;
 }
 
+/* Send OEM setmode idle (0x70) and drain its B0 ACK so the sensor does not
+ * stay powered in continuous Image mode between captures. */
+static int send_idle(struct link *io) {
+  if (sensor_send(io->fd, QUERY_IDLE, io->counter++, 0) != 0)
+    return -1;
+  struct readback_parser reply = {.query = QUERY_IDLE};
+  sensor_pause(5);
+  for (unsigned int i = 0; i < 20; i++) {
+    uint8_t status[4], window[256];
+    if (sensor_read_mailbox(io->fd, status, window) != 0)
+      return -1;
+    reply.used = 0;
+    if (readback_feed(&reply, window, sizeof(window)) != 0)
+      return -1;
+    if (reply.ack)
+      return 0;
+    sensor_pause(10);
+  }
+  return 0;
+}
+
 static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
   int tty = open("/dev/tty", O_RDWR | O_CLOEXEC);
   if (tty < 0) {
@@ -505,6 +526,8 @@ static int compare_captures(struct link *io, mbedtls_ssl_context *tls) {
       n = read(tty, &c, 1);
     } while (n == 1 && c != '\n');
     if (n != 1 || capture_image(io, tls, images[i]) != 0)
+      goto out;
+    if (i < SAMPLES && send_idle(io) != 0)
       goto out;
   }
   compare_reference(images, SAMPLES, NULL);
