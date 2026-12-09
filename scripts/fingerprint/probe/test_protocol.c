@@ -60,6 +60,8 @@ int main(void) {
                                0x97, 3,    0, 0, 1,    0x0f, 0, 0};
     const uint8_t unlock[] = {0xcc, 0xf2, 3, 0, 0xa0, 6,    0, 0xa6,
                               0xd4, 3,    0, 0, 0,    0xd3, 0, 0};
+    const uint8_t idle[] = {0xcc, 0xf2, 4,    0, 0xa0, 6,    0, 0xa6,
+                            0x70, 3,    0,    0x14, 0, 0x23, 0, 0};
     assert(sensor_query_packet(QUERY_DRIVER_STATE_ON, 1, 0, packet) ==
            sizeof(drv_on));
     assert(!memcmp(packet, drv_on, sizeof(drv_on)));
@@ -69,6 +71,8 @@ int main(void) {
     assert(sensor_query_packet(QUERY_TLS_READY, 3, 0, packet) ==
            sizeof(unlock));
     assert(!memcmp(packet, unlock, sizeof(unlock)));
+    assert(sensor_query_packet(QUERY_IDLE, 4, 0, packet) == sizeof(idle));
+    assert(!memcmp(packet, idle, sizeof(idle)));
     uint8_t record[16];
     const uint8_t ack[] = {0xd4, 1};
     size_t n = frame(record, 0xb0, ack, sizeof(ack));

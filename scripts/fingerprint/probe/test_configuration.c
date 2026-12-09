@@ -42,7 +42,14 @@ int main(void) {
   otp[27] = 0;
   otp[46] ^= 1;
   assert(!sensor_configuration(otp, 0, packet));
+  uint8_t dac_packet[DAC_PACKET_SIZE];
+  assert(!sensor_dac_packet(otp, 0, dac_packet));
   otp[46] ^= 1;
+  assert(sensor_dac_packet(otp, 0x1234, dac_packet));
+  const uint8_t expected_dac[DAC_PACKET_SIZE] = {
+      0xcc, 0xf2, 0x34, 0x12, 0xa0, 0x0c, 0x00, 0xac, 0x98, 0x09,
+      0x00, 0x18, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0xe8};
+  assert(!memcmp(dac_packet, expected_dac, sizeof(expected_dac)));
   otp[62] ^= 1;
   assert(!sensor_configuration(otp, 0, packet));
   puts("Configuration checks: calibration integrity, register values and "

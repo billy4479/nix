@@ -35,6 +35,12 @@ static void accept(struct readback_parser *p, uint8_t command,
   case QUERY_CONFIGURATION:
     expected = 0x90;
     break;
+  case QUERY_IDLE:
+    expected = 0x70;
+    break;
+  case QUERY_DAC:
+    expected = 0x98;
+    break;
   case QUERY_OTP:
     expected = 0xa6;
     break;

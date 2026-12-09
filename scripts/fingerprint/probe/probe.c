@@ -47,7 +47,8 @@ static void dump(FILE *file, const char *name, const uint8_t *data,
 static int collect_reply(int fd, FILE *raw, enum sensor_query kind,
                          struct readback_parser *parser) {
   *parser = (struct readback_parser){
-      .query = kind, .require_ack = kind == QUERY_CONFIGURATION};
+      .query = kind,
+      .require_ack = kind == QUERY_CONFIGURATION || kind == QUERY_DAC};
   long start = sensor_milliseconds();
   if (start < 0)
     return 1;
@@ -170,9 +171,10 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
       return 0;
     }
     uint8_t packet[CONFIG_PACKET_SIZE];
-    /* Reserve two counters for session cleanup and SetDriverState(1) before
-     * upload. */
-    if (!sensor_configuration(reply.data, counter + 2, packet)) {
+    uint8_t dac_packet[DAC_PACKET_SIZE];
+    /* Reserve counters: D5 (+0), 97 (+1), 70 (+2), 98 (+3), 90 (+4). */
+    if (!sensor_dac_packet(reply.data, counter + 3, dac_packet) ||
+        !sensor_configuration(reply.data, counter + 4, packet)) {
       puts("result=otp_calibration_integrity_failed");
       return 2;
     }
@@ -188,7 +190,24 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
       return 1;
     }
     sensor_pause(10);
-    counter++;
+    /* OEM init_FPSensor sequence: setmode idle (0x70) -> SetDac (0x98) -> 0x90.
+     */
+    if (sensor_send(fd, QUERY_IDLE, counter++, 0) != 0) {
+      puts("result=idle_transfer_failed");
+      return 1;
+    }
+    sensor_pause(20);
+    counter++; /* reserved for dac_packet */
+    if (sensor_write_fragment(fd, dac_packet, sizeof(dac_packet)) != 0) {
+      puts("result=dac_transfer_failed");
+      return 1;
+    }
+    result = collect_reply(fd, NULL, QUERY_DAC, &reply);
+    printf("dac_ack=%s\ndac_reply_length=%zu\n", reply.ack ? "yes" : "no",
+           reply.length);
+    if (reply.length)
+      printf("dac_status=%u\n", reply.data[0]);
+    counter++; /* reserved for packet */
     if (sensor_write_fragment(fd, packet, sizeof(packet)) != 0) {
       puts("result=configuration_transfer_failed");
       return 1;

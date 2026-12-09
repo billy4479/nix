@@ -46,6 +46,13 @@ size_t sensor_query_packet(enum sensor_query query, uint16_t counter,
     payload[0] = query == QUERY_DRIVER_STATE_ON ? 1 : 0;
     payload[1] = 1;
     break;
+  case QUERY_IDLE:
+    /* OEM ChicagoHUSetMode idle (0x299c7): cmd0=7, cmd1=0 -> 0x70, {0x14, 0}.
+     */
+    command = 0x70;
+    length = 2;
+    payload[0] = 0x14;
+    break;
   case QUERY_HASH:
   case QUERY_WRAPPED: {
     command = 0xe4;

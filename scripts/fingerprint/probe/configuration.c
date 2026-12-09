@@ -69,3 +69,30 @@ bool sensor_configuration(const uint8_t otp[OTP_SIZE], uint16_t counter,
   packet[CONFIG_PACKET_SIZE - 1] = trailer;
   return true;
 }
+
+bool sensor_dac_packet(const uint8_t otp[OTP_SIZE], uint16_t counter,
+                       uint8_t packet[DAC_PACKET_SIZE]) {
+  const uint8_t *dac = otp + 46;
+  if (memcmp(dac, otp + 50, 4) || otp_crc(dac) != otp[22] ||
+      otp_crc(otp + 50) != otp[62])
+    return false;
+  /* OEM ChicagoHUsetDac (0x2c140): cmd0=9, cmd1=4 -> 0x98, 4x LE16 DACs. */
+  memset(packet, 0, DAC_PACKET_SIZE);
+  packet[0] = 0xcc;
+  packet[1] = 0xf2;
+  write_le16(packet + 2, counter);
+  packet[4] = 0xa0;
+  packet[5] = 12;
+  packet[7] = 0xac;
+  packet[8] = 0x98;
+  packet[9] = 9;
+  write_le16(packet + 11, (uint16_t)dac[0] << 4 | 8);
+  write_le16(packet + 13, dac[1]);
+  write_le16(packet + 15, dac[2]);
+  write_le16(packet + 17, dac[3]);
+  uint8_t trailer = 0xaa;
+  for (size_t i = 8; i < 19; i++)
+    trailer -= packet[i];
+  packet[19] = trailer;
+  return true;
+}
