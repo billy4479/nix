@@ -1,6 +1,168 @@
+diff -ruN a/libfprint/drivers/gxfp5120/fastbrief/sigfm.c b/libfprint/drivers/gxfp5120/fastbrief/sigfm.c
+--- a/libfprint/drivers/gxfp5120/fastbrief/sigfm.c	2026-12-09 16:24:57.472856250 +0000
++++ b/libfprint/drivers/gxfp5120/fastbrief/sigfm.c	2026-12-09 16:25:45.663076823 +0000
+@@ -776,6 +776,118 @@
+   return 1;
+ }
+ 
++static void
++zncc_downsample(const uint8_t *src, int sw, int sh, int factor,
++                float *dst, int *dw, int *dh)
++{
++  *dw = sw / factor;
++  *dh = sh / factor;
++  for (int y = 0; y < *dh; y++)
++    for (int x = 0; x < *dw; x++)
++      {
++        int sum = 0;
++        for (int dy = 0; dy < factor; dy++)
++          for (int dx = 0; dx < factor; dx++)
++            sum += src[(y * factor + dy) * sw + (x * factor + dx)];
++        dst[y * (*dw) + x] = (float)sum / (float)(factor * factor);
++      }
++}
++
++static int
++zncc_eval_rigid(const float *a, const float *b, int w, int h,
++                float angle_rad, float tx, float ty, int min_overlap)
++{
++  float ca = cosf(angle_rad), sa = sinf(angle_rad);
++  float cx = w * 0.5f, cy = h * 0.5f;
++  double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
++  int n = 0;
++
++  for (int y = 0; y < h; y++)
++    {
++      float py = y - cy;
++      for (int x = 0; x < w; x++)
++        {
++          float px = x - cx;
++          int qx = (int)lrintf(ca * px - sa * py + cx + tx);
++          int qy = (int)lrintf(sa * px + ca * py + cy + ty);
++          if (qx < 0 || qx >= w || qy < 0 || qy >= h)
++            continue;
++          double va = a[y * w + x];
++          double vb = b[qy * w + qx];
++          sx += va; sy += vb;
++          sxx += va * va; syy += vb * vb; sxy += va * vb;
++          n++;
++        }
++    }
++  if (n < min_overlap)
++    return -1000;
++  double vx = sxx - sx * sx / n;
++  double vy = syy - sy * sy / n;
++  double cov = sxy - sx * sy / n;
++  if (vx <= 1e-6 || vy <= 1e-6)
++    return 0;
++  double r = CLAMP(cov / sqrt(vx * vy), -1.0, 1.0);
++  return (int)lrint(r * 1000.0);
++}
++
++int
++sigfm_zncc_2d(SigfmImgInfo *probe, SigfmImgInfo *enrolled)
++{
++  if (!probe || !enrolled || !probe->pix || !enrolled->pix ||
++      probe->width != enrolled->width || probe->height != enrolled->height ||
++      probe->width < 32 || probe->height < 32)
++    return 0;
++
++  int w = probe->width, h = probe->height;
++  int w4 = w / 4, h4 = h / 4;
++  int w2 = w / 2, h2 = h / 2;
++  g_autofree float *a4 = g_new(float, (gsize)w4 * h4);
++  g_autofree float *b4 = g_new(float, (gsize)w4 * h4);
++  g_autofree float *a2 = g_new(float, (gsize)w2 * h2);
++  g_autofree float *b2 = g_new(float, (gsize)w2 * h2);
++
++  zncc_downsample(probe->pix, w, h, 4, a4, &w4, &h4);
++  zncc_downsample(enrolled->pix, w, h, 4, b4, &w4, &h4);
++  zncc_downsample(probe->pix, w, h, 2, a2, &w2, &h2);
++  zncc_downsample(enrolled->pix, w, h, 2, b2, &w2, &h2);
++
++  int best_c = -1000;
++  float best_ang = 0.0f, best_tx = 0.0f, best_ty = 0.0f;
++  int min_ov4 = (w4 * h4 * 55) / 100;
++  for (int deg = -25; deg <= 25; deg += 5)
++    {
++      float rad = (float)deg * (float)G_PI / 180.0f;
++      for (int ty = -10; ty <= 10; ty += 2)
++        for (int tx = -12; tx <= 12; tx += 2)
++          {
++            int z = zncc_eval_rigid(a4, b4, w4, h4, rad, (float)tx, (float)ty, min_ov4);
++            if (z > best_c)
++              {
++                best_c = z;
++                best_ang = (float)deg;
++                best_tx = (float)tx * 2.0f;
++                best_ty = (float)ty * 2.0f;
++              }
++          }
++    }
++
++  int best_f = -1000;
++  int min_ov2 = (w2 * h2 * 55) / 100;
++  for (int ddeg = -4; ddeg <= 4; ddeg += 2)
++    {
++      float rad = (best_ang + (float)ddeg) * (float)G_PI / 180.0f;
++      for (int dy = -3; dy <= 3; dy++)
++        for (int dx = -3; dx <= 3; dx++)
++          {
++            int z = zncc_eval_rigid(a2, b2, w2, h2, rad,
++                                    best_tx + (float)dx, best_ty + (float)dy, min_ov2);
++            if (z > best_f)
++              best_f = z;
++          }
++    }
++  return best_f > 0 ? best_f : 0;
++}
++
+ /* -------------------------------------------------------------------------
+  * Public API
+  * ---------------------------------------------------------------------- */
+diff -ruN a/libfprint/drivers/gxfp5120/fastbrief/sigfm.h b/libfprint/drivers/gxfp5120/fastbrief/sigfm.h
+--- a/libfprint/drivers/gxfp5120/fastbrief/sigfm.h	2026-12-09 16:24:57.472856250 +0000
++++ b/libfprint/drivers/gxfp5120/fastbrief/sigfm.h	2026-12-09 16:25:45.593076505 +0000
+@@ -57,6 +57,10 @@
+                                   int *out_zncc_milli,
+                                   int *out_agree_permille);
+ 
++  /* Coarse-to-fine 2D ZNCC (milli-units, -1000..1000) directly over stored
++   * normalised raster images across +-25 deg rotation and translation. */
++  int sigfm_zncc_2d(SigfmImgInfo *probe, SigfmImgInfo *enrolled);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff -ruN a/libfprint/drivers/gxfp5120/goodix_sift.c b/libfprint/drivers/gxfp5120/goodix_sift.c
+--- a/libfprint/drivers/gxfp5120/goodix_sift.c	2026-12-09 16:24:57.470856241 +0000
++++ b/libfprint/drivers/gxfp5120/goodix_sift.c	2026-12-09 16:25:45.867077752 +0000
+@@ -188,6 +188,13 @@
+                                       out_agree_permille);
+ }
+ 
++int
++gx_sift_zncc_2d (const GxSiftFeatures *probe,
++                 const GxSiftFeatures *enrolled)
++{
++  return sigfm_zncc_2d ((SigfmImgInfo *) probe, (SigfmImgInfo *) enrolled);
++}
++
+ GxSiftFeatures *
+ gx_sift_deserialize (const guint8 *data, gsize len)
+ {
+diff -ruN a/libfprint/drivers/gxfp5120/goodix_sift.h b/libfprint/drivers/gxfp5120/goodix_sift.h
+--- a/libfprint/drivers/gxfp5120/goodix_sift.h	2026-12-09 16:24:57.470856241 +0000
++++ b/libfprint/drivers/gxfp5120/goodix_sift.h	2026-12-09 16:25:45.745077197 +0000
+@@ -27,3 +27,5 @@
+                                                     int *out_overlap,
+                                                     int *out_zncc_milli,
+                                                     int *out_agree_permille);
++int             gx_sift_zncc_2d (const GxSiftFeatures *probe,
++                                 const GxSiftFeatures *enrolled);
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp5120/gxfp5120-proto.c
---- a/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 15:55:26.252202190 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 15:55:40.364254850 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 16:24:57.470856241 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 16:24:57.478856277 +0000
 @@ -7,6 +7,7 @@
  #include "goodix_sift.h"
  
@@ -425,9 +587,237 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      /* Windows takes a session-start (no finger) capture before any press;
       * best-effort here - a failure must not block device open */
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.c b/libfprint/drivers/gxfp5120/gxfp5120.c
---- a/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 15:55:26.252202190 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 15:55:26.257202209 +0000
-@@ -597,9 +597,9 @@
+--- a/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 16:24:57.470856241 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 16:25:45.940078083 +0000
+@@ -302,32 +302,51 @@
+   gx_enroll_launch_stage (dev);
+ }
+ 
+-/* Score a probe against all enrolled views; log per-view SIGFM scores and,
+- * for the best view, the photometric raster metrics (overlap/zncc/agree)
+- * from gx_sift_pixel_overlap_metrics — used to tune the acceptance gates. */
+-static int
+-gx_score_probe (const char *tag, void *probe, GPtrArray *views, int *out_zncc)
++#define GX_ZNCC2D_THRESHOLD 580
++
++typedef struct
+ {
+-  int best = 0;
+-  guint best_i = 0;
+-  GString *scores = g_string_new (NULL);
++  int best;
++  int zncc;
++  int zncc2d;
++} GxMatchScore;
+ 
+-  if (out_zncc)
+-    *out_zncc = 0;
++static gboolean
++gx_match_passes (const GxMatchScore *m)
++{
++  return (m->best >= GX_MATCH_THRESHOLD && m->zncc >= GX_ZNCC_FLOOR) ||
++         m->zncc2d >= GX_ZNCC2D_THRESHOLD;
++}
++
++/* Score a probe against all enrolled views; log per-view SIGFM scores,
++ * raster overlap metrics, and direct coarse-to-fine 2D ZNCC. */
++static GxMatchScore
++gx_score_probe (const char *tag, void *probe, GPtrArray *views)
++{
++  GxMatchScore res = { 0, 0, 0 };
++  guint best_i = 0, best_z2d_i = 0;
++  GString *scores = g_string_new (NULL);
+ 
+   for (guint i = 0; i < views->len; i++)
+     {
+-      int s = gx_dev_match_features (probe, g_ptr_array_index (views, i));
++      GxSiftFeatures *v = g_ptr_array_index (views, i);
++      int s = gx_dev_match_features (probe, v);
++      int z2d = gx_sift_zncc_2d (probe, v);
+ 
+       g_string_append_printf (scores, " %d", s);
+-      if (s > best)
++      if (s > res.best)
+         {
+-          best = s;
++          res.best = s;
+           best_i = i;
+         }
++      if (z2d > res.zncc2d)
++        {
++          res.zncc2d = z2d;
++          best_z2d_i = i;
++        }
+     }
+ 
+-  if (best > 0)
++  if (res.best > 0)
+     {
+       int inliers = 0, overlap = 0, zncc = 0, agree = 0;
+ 
+@@ -335,24 +354,25 @@
+                                          g_ptr_array_index (views, best_i),
+                                          &inliers, &overlap, &zncc, &agree))
+         {
+-          if (out_zncc)
+-            *out_zncc = zncc;
+-          fp_info ("%s: scores[%u]:%s best=%d@%u pixel: inliers=%d overlap=%d "
++          res.zncc = zncc;
++          fp_info ("%s: scores[%u]:%s best=%d@%u zncc2d=%d@%u pixel: inliers=%d overlap=%d "
+                    "zncc=%d agree=%d",
+-                   tag, views->len, scores->str, best, best_i,
+-                   inliers, overlap, zncc, agree);
++                   tag, views->len, scores->str, res.best, best_i,
++                   res.zncc2d, best_z2d_i, inliers, overlap, zncc, agree);
+         }
+       else
+-        fp_info ("%s: scores[%u]:%s best=%d@%u pixel: n/a",
+-                 tag, views->len, scores->str, best, best_i);
++        fp_info ("%s: scores[%u]:%s best=%d@%u zncc2d=%d@%u pixel: n/a",
++                 tag, views->len, scores->str, res.best, best_i,
++                 res.zncc2d, best_z2d_i);
+     }
+   else
+     {
+-      fp_info ("%s: scores[%u]:%s best=0", tag, views->len, scores->str);
++      fp_info ("%s: scores[%u]:%s best=0 zncc2d=%d@%u",
++               tag, views->len, scores->str, res.zncc2d, best_z2d_i);
+     }
+ 
+   g_string_free (scores, TRUE);
+-  return best;
++  return res;
+ }
+ 
+ /* ---- verify ---- */
+@@ -360,8 +380,7 @@
+ typedef struct
+ {
+   FpPrint *print;
+-  int best;
+-  int zncc;
++  GxMatchScore score;
+ } VerifyData;
+ 
+ static void
+@@ -373,7 +392,7 @@
+   g_autoptr(GError) error = NULL;
+   g_autoptr(GPtrArray) views = NULL;
+   void *feat = NULL, *feat2 = NULL;
+-  int best = 0, zncc = 0;
++  GxMatchScore best;
+ 
+   if (!gx_dev_capture_features (&self->dev, &feat, &feat2, &error))
+     {
+@@ -382,26 +401,21 @@
+     }
+ 
+   views = views_from_print (vd->print);
+-  best = gx_score_probe ("verify", feat, views, &zncc);
++  best = gx_score_probe ("verify", feat, views);
+   if (feat2)
+     {
+-      int z2 = 0;
+-      int b2 = gx_score_probe ("verify (2nd)", feat2, views, &z2);
+-      gboolean pass1 = best >= GX_MATCH_THRESHOLD && zncc >= GX_ZNCC_FLOOR;
+-      gboolean pass2 = b2 >= GX_MATCH_THRESHOLD && z2 >= GX_ZNCC_FLOOR;
+-
+-      /* prefer a gate-passing probe; otherwise the higher score */
+-      if ((pass2 && !pass1) || (pass2 == pass1 && b2 > best))
+-        {
+-          best = b2;
+-          zncc = z2;
+-        }
++      GxMatchScore m2 = gx_score_probe ("verify (2nd)", feat2, views);
++      gboolean pass1 = gx_match_passes (&best);
++      gboolean pass2 = gx_match_passes (&m2);
++
++      /* prefer a gate-passing probe; otherwise the higher zncc2d/score */
++      if ((pass2 && !pass1) || (pass2 == pass1 && m2.zncc2d > best.zncc2d))
++        best = m2;
+     }
+   gx_dev_free_features (feat);
+   gx_dev_free_features (feat2);
+ 
+-  vd->best = best;
+-  vd->zncc = zncc;
++  vd->score = best;
+   g_task_return_boolean (task, TRUE);
+ }
+ 
+@@ -429,9 +443,8 @@
+     }
+ 
+   fpi_device_verify_report (dev,
+-                            (vd->best >= GX_MATCH_THRESHOLD &&
+-                             vd->zncc >= GX_ZNCC_FLOOR) ? FPI_MATCH_SUCCESS
+-                                                      : FPI_MATCH_FAIL,
++                            gx_match_passes (&vd->score) ? FPI_MATCH_SUCCESS
++                                                         : FPI_MATCH_FAIL,
+                             NULL, NULL);
+   fpi_device_verify_complete (dev, NULL);
+ }
+@@ -455,8 +468,7 @@
+ {
+   GPtrArray *prints;
+   FpPrint *match;
+-  int best;
+-  int zncc;
++  GxMatchScore score;
+ } IdentifyData;
+ 
+ static void
+@@ -486,7 +498,7 @@
+ 
+   probes[0] = feat;
+   probes[1] = feat2;
+-  id->best = 0;
++  memset (&id->score, 0, sizeof (id->score));
+   id->match = NULL;
+   for (pi = 0; pi < 2; pi++)
+     {
+@@ -496,17 +508,14 @@
+         {
+           FpPrint *p = g_ptr_array_index (id->prints, i);
+           g_autoptr(GPtrArray) views = views_from_print (p);
+-          int z = 0;
+-          int best = gx_score_probe ("identify", probes[pi], views, &z);
+-          gboolean pass = best >= GX_MATCH_THRESHOLD && z >= GX_ZNCC_FLOOR;
+-          gboolean have = id->best >= GX_MATCH_THRESHOLD &&
+-                          id->zncc >= GX_ZNCC_FLOOR;
++          GxMatchScore m = gx_score_probe ("identify", probes[pi], views);
++          gboolean pass = gx_match_passes (&m);
++          gboolean have = gx_match_passes (&id->score);
+ 
+-          /* prefer any gate-passing probe; otherwise the higher score */
+-          if ((pass && !have) || (pass == have && best > id->best))
++          /* prefer any gate-passing probe; otherwise the higher zncc2d */
++          if ((pass && !have) || (pass == have && m.zncc2d > id->score.zncc2d))
+             {
+-              id->best = best;
+-              id->zncc = z;
++              id->score = m;
+               id->match = p;
+             }
+         }
+@@ -539,12 +548,11 @@
+       return;
+     }
+ 
+-  fp_info ("identify: best score %d zncc %d (%s)", id->best, id->zncc,
+-           (id->best >= GX_MATCH_THRESHOLD && id->zncc >= GX_ZNCC_FLOOR)
+-             ? "match" : "no match");
++  fp_info ("identify: best score %d zncc %d zncc2d %d (%s)",
++           id->score.best, id->score.zncc, id->score.zncc2d,
++           gx_match_passes (&id->score) ? "match" : "no match");
+   fpi_device_identify_report (dev,
+-                              (id->best >= GX_MATCH_THRESHOLD &&
+-                               id->zncc >= GX_ZNCC_FLOOR) ? id->match : NULL,
++                              gx_match_passes (&id->score) ? id->match : NULL,
+                               NULL, NULL);
+   fpi_device_identify_complete (dev, NULL);
+ }
+@@ -597,9 +605,9 @@
    else if (udev_spi && *udev_spi)
      spi = udev_spi;
    else
@@ -440,8 +830,8 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.c b/libfprint/drivers/gxfp5120/g
        self->spidev_path = g_strdup (spi);
        fpi_device_probe_complete (dev, "gxfp5120-spi", NULL, NULL);
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.h b/libfprint/drivers/gxfp5120/gxfp5120.h
---- a/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 15:55:26.252202190 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 15:55:26.257202209 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 16:24:57.470856241 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 16:24:57.479856282 +0000
 @@ -34,6 +34,17 @@
  #define GX_NOFINGER_MIN 1200.0
  #define GX_ENROLL_MIN_MATCH 10 /* logging bar for stage-vs-prior-view scores (not enforced) */
