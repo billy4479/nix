@@ -29,14 +29,7 @@ let
         (mounts.${spec.path} or null) == (spec.dataset or null) && builtins.hasAttr spec.path mounts;
     }
   ) shared;
-  volumes = lib.mapAttrs (
-    _: c:
-    c.volumes
-    ++ lib.optional c.privateNixStore.enable {
-      inherit (c.privateNixStore) hostPath isCache;
-      sharedDataset = null;
-    }
-  ) containers;
+  volumes = lib.mapAttrs (_: c: c.volumes) containers;
   unmanaged =
     path:
     lib.any (root: under root path) [

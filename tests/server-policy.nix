@@ -15,10 +15,10 @@ let
         paths = container.environmentFiles ++ map (volume: volume.hostPath) container.volumes;
       in
       map (secret: {
-        unit = "nerdctl-${name}.service";
+        unit = "container-${name}.service";
         restarts = secret.restartUnits;
       }) (lib.filter (secret: lib.elem secret.path paths) rendered)
-    ) serverone.nerdctl-containers
+    ) serverone.polpetta.containers
   );
   failedAssertions = lib.filter (a: !a.assertion) serverone.assertions;
   localExporters = map (name: serverone.services.prometheus.exporters.${name}) [
@@ -56,7 +56,10 @@ assert lib.assertMsg (lib.all
 assert lib.assertMsg (failedAssertions == [ ]) (
   lib.concatMapStringsSep "\n" (a: a.message) failedAssertions
 );
-assert lib.elem "polpetta-raw-firewall.service" serverone.systemd.services.containerd.requires;
+assert lib.assertMsg (lib.all (
+  name: lib.elem "polpetta-raw-firewall.service" serverone.systemd.services."container-${name}".requires
+) (builtins.attrNames serverone.polpetta.containers))
+  "Every container service must require polpetta-raw-firewall.service";
 assert lib.all (exporter: exporter.listenAddress == "127.0.0.1") localExporters;
 assert vps.services.prometheus.exporters.node.listenAddress == "10.100.0.1";
 assert serverone.services.prometheus.alertmanager.listenAddress == "127.0.0.1";

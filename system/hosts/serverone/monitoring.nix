@@ -589,17 +589,15 @@ in
         static_configs = [
           { targets = [ "127.0.0.1:8080" ]; }
         ];
-        # The containerd factory exposes the real container name only as
-        # the `container_label_nerdctl_name` label; copy it into a lean
-        # `container` label and drop the bulky labels from every sample.
+        # Extract the container name from systemd's cgroup path
+        # (/all-containers.slice/container-<name>.service) into the `container`
+        # label expected by Grafana dashboards and alerts.
         metric_relabel_configs = [
           {
-            source_labels = [ "container_label_nerdctl_name" ];
+            source_labels = [ "id" ];
+            regex = "/all-containers\\.slice/container-(.+)\\.service";
             target_label = "container";
-          }
-          {
-            action = "labeldrop";
-            regex = "container_label_.*";
+            replacement = "$1";
           }
         ];
       }
@@ -677,12 +675,6 @@ in
   services.cadvisor = {
     enable = true;
     listenAddress = "127.0.0.1";
-    extraOptions = [
-      "--containerd=/run/containerd/containerd.sock"
-      # cAdvisor only watches the "k8s.io" namespace by default, our
-      # containers live in the "default" one.
-      "--containerd-namespace=default"
-    ];
   };
 
   services.prometheus.alertmanager = {
@@ -740,9 +732,9 @@ in
   };
 
   # Grafana runs in a container and reaches Prometheus through the bridge
-  # gateway address (10.0.1.1), which lands on the nerdctl0 INPUT chain.
+  # gateway address (10.0.1.1), which lands on the containers0 INPUT chain.
   # Resolve probe names locally while retaining their TLS names and Host headers.
-  networking.hosts."10.0.1.${toString config.nerdctl-containers.nginx.id}" =
+  networking.hosts."10.0.1.${toString config.polpetta.containers.nginx.id}" =
     config.polpetta.webDomains;
 
   networking.nftables.tables.serverone-prometheus = {
@@ -752,13 +744,13 @@ in
         chain input {
           type filter hook input priority -10; policy accept;
           tcp dport ${toString config.services.prometheus.port} iifname "lo" return
-          tcp dport ${toString config.services.prometheus.port} iifname "nerdctl0" ip saddr 10.0.1.${toString config.polpetta.services.grafana.container.id} ip daddr 10.0.1.1 return
+          tcp dport ${toString config.services.prometheus.port} iifname "containers0" ip saddr 10.0.1.${toString config.polpetta.services.grafana.container.id} ip daddr 10.0.1.1 return
           tcp dport ${toString config.services.prometheus.port} drop
         }
       '';
   };
   networking.firewall.extraInputRules = # nftables
     ''
-      iifname "nerdctl0" ip saddr 10.0.1.${toString config.polpetta.services.grafana.container.id} ip daddr 10.0.1.1 tcp dport ${toString config.services.prometheus.port} accept
+      iifname "containers0" ip saddr 10.0.1.${toString config.polpetta.services.grafana.container.id} ip daddr 10.0.1.1 tcp dport ${toString config.services.prometheus.port} accept
     '';
 }

@@ -41,7 +41,6 @@
       hosts.nixosConfigurations.serverone.config.services.prometheus.exporters.blackbox.configFile;
   };
   derp-certificates = pkgs.callPackage ../services/derp-certificates/test.nix { };
-  private-store-threshold = pkgs.callPackage ../containers/private-store-wipe/test.nix { };
   agent-containers = import ../services/pi/test.nix { inherit pkgs; };
   t3-skills =
     let

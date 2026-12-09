@@ -7,7 +7,7 @@
 { pkgs, lib, ... }:
 let
   unit = "qbittorrent-egress.service";
-  container = "nerdctl-qbittorrent.service";
+  container = "container-qbittorrent.service";
   homeFlag = "/run/torrent-egress-home";
   qbtRule = "priority 10001 from ${qbtIp}/32 table ${toString wgTable}";
   table = "ip qbittorrent_egress";
@@ -21,7 +21,7 @@ let
             type filter hook forward priority -10; policy accept;
             ${lib.optionalString (mode == "home") ''iifname "wg0" ip daddr ${qbtIp} counter drop''}
             ip saddr ${qbtIp} oifname "tailscale0" ct direction reply tcp sport ${toString webPort} accept
-            ip saddr ${qbtIp} oifname != { "${uplink}", "nerdctl0" } counter drop
+            ip saddr ${qbtIp} oifname != { "${uplink}", "containers0" } counter drop
           }
         }
       '';
@@ -127,7 +127,7 @@ in
         nft destroy table ${table}
       '';
   };
-  systemd.services.nerdctl-qbittorrent = {
+  systemd.services.container-qbittorrent = {
     after = [ unit ];
     bindsTo = [ unit ];
     partOf = [ unit ];

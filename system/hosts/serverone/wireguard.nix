@@ -31,7 +31,10 @@ let
 in
 {
   imports = [
-    (import ./firewall.nix { inherit qbtIp wgMark; })
+    (import ./firewall.nix {
+      inherit qbtIp wgMark;
+      portmapNftables = config.polpetta.generated.portmapNftables;
+    })
     (import ./qbittorrent-egress.nix {
       inherit qbtIp wgTable homeInterface;
       webPort = qbt.web.port;

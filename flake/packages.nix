@@ -78,7 +78,7 @@ rec {
   container-map =
     let
       serverone = hosts.nixosConfigurations.serverone.config;
-      containers = serverone.nerdctl-containers;
+      containers = serverone.polpetta.containers;
       services = serverone.polpetta.services;
       sortedNames = lib.sort (a: b: containers.${a}.id < containers.${b}.id) (lib.attrNames containers);
       row =

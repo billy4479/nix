@@ -7,7 +7,7 @@
 let
   layout = import ./volume-layout.nix {
     inherit lib;
-    containers = config.nerdctl-containers;
+    containers = config.polpetta.containers;
   };
   inherit (layout)
     mounts
@@ -87,9 +87,41 @@ in
     system.build.containerDatasetProvision = provision;
     polpetta.volumeDatasetPlan = byPath;
     systemd.services =
-      lib.mapAttrs' (name: rs: lib.nameValuePair "nerdctl-${name}" (require true rs)) refs
-      // {
-        postgresql-init = require false [ (at "/mnt/SSD/apps/postgresql/18") ];
-      };
+      lib.mkMerge [
+        # Run ZFS mount guards and dataset provisioning in the host mount
+        # namespace (container-<name>.service uses PrivateMounts=yes).
+        (lib.mapAttrs' (
+          name: rs:
+          lib.nameValuePair "data-mounts-${name}" (
+            lib.mkIf (rs != [ ]) {
+              description = "Verify and provision ZFS datasets for ${name}";
+              after = [ "zfs-mount.service" ];
+              unitConfig.RequiresMountsFor = lib.unique (
+                lib.concatMap (
+                  { spec, ... }:
+                  [
+                    spec.parent
+                    spec.path
+                  ]
+                ) rs
+              );
+              serviceConfig.Type = "oneshot";
+              script = lib.concatMapStrings (guard true) rs;
+            }
+          )
+        ) refs)
+        (lib.mapAttrs' (
+          name: rs:
+          lib.nameValuePair "container-${name}" (
+            lib.mkIf (rs != [ ]) {
+              after = [ "data-mounts-${name}.service" ];
+              requires = [ "data-mounts-${name}.service" ];
+            }
+          )
+        ) refs)
+        {
+          postgresql-init = require false [ (at "/mnt/SSD/apps/postgresql/18") ];
+        }
+      ];
   };
 }

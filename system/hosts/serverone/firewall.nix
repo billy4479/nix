@@ -1,9 +1,18 @@
-{ qbtIp, wgMark }:
+{
+  qbtIp,
+  wgMark,
+  portmapNftables,
+}:
 {
   networking.nftables = {
     enable = true;
-    # CNI, Tailscale and the two independent policy units own their tables.
+    # Tailscale and the two independent policy units own their tables.
     flushRuleset = false;
+
+    tables.container-portmap = {
+      family = "inet";
+      content = portmapNftables;
+    };
 
     tables.serverone-routing = {
       family = "inet";
@@ -13,8 +22,8 @@
             # After Tailscale's mangle hook, before NixOS reverse-path filtering.
             type filter hook prerouting priority mangle + 5; policy accept;
             iifname "wg0" ct mark set ct mark | ${wgMark}
-            iifname "nerdctl0" ct mark & ${wgMark} != 0 meta mark set meta mark | ${wgMark}
-            iifname "nerdctl0" ct mark & ${wgMark} == 0 meta mark set meta mark & 0xfffffffe
+            iifname "containers0" ct mark & ${wgMark} != 0 meta mark set meta mark | ${wgMark}
+            iifname "containers0" ct mark & ${wgMark} == 0 meta mark set meta mark & 0xfffffffe
           }
 
           chain postrouting {
@@ -23,8 +32,7 @@
             # in the same chain as bridge MASQ; accept in a separate NAT chain
             # would not prevent later hooks from masquerading the packet.
             ip saddr ${qbtIp} oifname "wg0" return
-            # Replaces CNI ipMasq for the IPv4-only bridge. CNI portmap still
-            # owns localhost and hairpin MASQ (at srcnat).
+            # Bridge egress NAT for 10.0.1.0/24.
             ip saddr 10.0.1.0/24 ip daddr != { 10.0.1.0/24, 224.0.0.0/4 } masquerade
 
             # --snat-subnet-routes=false preserves source IPs for container
@@ -45,8 +53,8 @@
     # The raw-port and torrent guard drops still apply independently.
     extraForwardRules = # nftables
       ''
-        iifname "nerdctl0" ip saddr 10.0.1.0/24 accept
-        iifname { "wg0", "enp2s0" } oifname "nerdctl0" ip daddr 10.0.1.0/24 accept
+        iifname "containers0" ip saddr 10.0.1.0/24 accept
+        iifname { "wg0", "enp2s0" } oifname "containers0" ip daddr 10.0.1.0/24 accept
         iifname "tailscale0" accept
         oifname "tailscale0" accept
       '';

@@ -19,5 +19,4 @@
       inherit inputs;
     })
   )
-  inputs.nix-snapshotter.overlays.default
 ]

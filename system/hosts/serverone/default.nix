@@ -21,7 +21,6 @@
     ./ssh.nix
     ./wireguard.nix
 
-    flakeInputs.nix-snapshotter.nixosModules.default
     ./containers.nix
     ./agent-vm.nix
     ./samba.nix
@@ -76,8 +75,16 @@
   systemd.services.tailscaled.environment.TS_DEBUG_FIREWALL_MODE = "nftables";
 
   systemd.services.tailscaled-autoconnect = {
-    wants = [ "nerdctl-headscale.service" ];
-    after = [ "nerdctl-headscale.service" ];
+    wants = [ "container-headscale.service" ];
+    after = [ "container-headscale.service" ];
+  };
+
+  # Bound host nix-daemon builds triggered by t3code so a runaway build cannot
+  # starve database/media workloads or ZFS ARC.
+  systemd.services.nix-daemon.serviceConfig = {
+    MemoryHigh = "8G";
+    MemoryMax = "10G";
+    CPUQuota = "400%";
   };
 
   systemd.services.tailscale-ethtool = {
