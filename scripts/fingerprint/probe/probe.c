@@ -101,11 +101,12 @@ static int query(int fd, FILE *raw, enum sensor_query kind, uint16_t sequence,
 }
 
 static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
-               bool handshake, bool capture, bool compare, bool identify,
-               bool calibration, bool configured) {
+               bool handshake, bool capture, bool compare, bool preview,
+               bool identify, bool calibration, bool configured) {
   if (sensor_configure(fd) != 0)
     return 1;
-  puts(configured    ? "profile=ite-20066-configured-compare"
+  puts(preview       ? "profile=ite-20066-configured-preview"
+       : configured  ? "profile=ite-20066-configured-compare"
        : calibration ? "profile=ite-20066-calibration-read"
        : identify    ? "profile=ite-20066-chip-id"
        : compare     ? "profile=ite-20066-compare-v6"
@@ -278,7 +279,7 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     if (result == 0 && handshake) {
       puts("tls_clienthello=received");
       return gxfp_session(fd, reply.data, reply.length, capture, compare,
-                          counter);
+                          preview, counter);
     }
     puts(result == 0 ? "result=tls_clienthello_received"
                      : "result=tls_clienthello_unavailable");
@@ -355,9 +356,10 @@ int main(int argc, char **argv) {
   bool hello_only = argc == 3 && !strcmp(argv[1], "--check-clienthello");
   bool calibration = argc == 3 && !strcmp(argv[1], "--calibration");
   bool identify = argc == 3 && !strcmp(argv[1], "--identify");
-  bool configured = argc == 3 && !strcmp(argv[1], "--compare-configured");
-  bool compare = configured || (argc == 3 && !strcmp(argv[1], "--compare"));
-  bool capture = compare || (argc == 3 && !strcmp(argv[1], "--capture-one"));
+  bool preview = argc == 3 && !strcmp(argv[1], "--preview");
+  bool configured = preview || (argc == 3 && !strcmp(argv[1], "--compare-configured"));
+  bool compare = !preview && (configured || (argc == 3 && !strcmp(argv[1], "--compare")));
+  bool capture = preview || compare || (argc == 3 && !strcmp(argv[1], "--capture-one"));
   bool handshake = capture || (argc == 3 && !strcmp(argv[1], "--verify-tls"));
   if (argc != 2 && !hash_only && !hello_only && !handshake && !identify &&
       !calibration) {
@@ -392,7 +394,7 @@ int main(int argc, char **argv) {
   int fd = sensor_open(argv[argc == 3 ? 2 : 1]);
   int result = fd < 0 ? 1
                       : run(fd, raw, hash_only, hello_only, handshake, capture,
-                            compare, identify, calibration, configured);
+                            compare, preview, identify, calibration, configured);
   if (fd >= 0)
     close(fd);
   if (raw && fclose(raw) != 0)

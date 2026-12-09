@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
   uint8_t hello[252];
   size_t n = peer_record(fd, hello, sizeof(hello));
   assert(n >= 5);
-  int ret = gxfp_session(fd, hello, n, false, false, 3);
+  int ret = gxfp_session(fd, hello, n, false, false, false, 3);
   /* OEM ITE EC timing: 60 ms pause after ServerHello, CCS, and Finished. */
   if (ret == 0)
     assert(slow_pauses >= 3);

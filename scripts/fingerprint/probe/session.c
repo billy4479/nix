@@ -565,8 +565,40 @@ out:
   return ret;
 }
 
+static int preview_captures(struct link *io, mbedtls_ssl_context *tls) {
+  int tty = open("/dev/tty", O_RDWR | O_CLOEXEC);
+  if (tty < 0) {
+    puts("result=compare_terminal_unavailable");
+    return -1;
+  }
+  uint16_t touched[PIXEL_COUNT], untouched[PIXEL_COUNT];
+  int ret = -1;
+  for (int i = 0; i < 2; i++) {
+    if (dprintf(tty, "%d/2: %s, then press Enter.\n", i + 1,
+                i == 0 ? "Place your finger flat on the sensor and hold still"
+                       : "Take your finger off the sensor") < 0)
+      goto out;
+    char c;
+    ssize_t n;
+    do {
+      n = read(tty, &c, 1);
+    } while (n == 1 && c != '\n');
+    if (n != 1 || capture_image(io, tls, i == 0 ? touched : untouched) != 0)
+      goto out;
+    if (i == 0 && send_idle(io) != 0)
+      goto out;
+  }
+  ret = save_preview_pgms(touched, untouched);
+  puts(ret == 0 ? "result=preview_saved" : "result=preview_save_failed");
+out:
+  close(tty);
+  mbedtls_platform_zeroize(touched, sizeof(touched));
+  mbedtls_platform_zeroize(untouched, sizeof(untouched));
+  return ret;
+}
+
 int gxfp_session(int fd, const uint8_t *hello, size_t length, bool capture,
-                 bool compare, uint16_t counter) {
+                 bool compare, bool preview, uint16_t counter) {
   struct link io = {
       .fd = fd, .counter = counter, .start = sensor_milliseconds()};
   if (io.start < 0 || length > 252 || !length)
@@ -614,8 +646,9 @@ int gxfp_session(int fd, const uint8_t *hello, size_t length, bool capture,
     if (capture) {
       ret = prepare_capture(&io);
       if (!ret)
-        ret = compare ? compare_captures(&io, &tls)
-                      : capture_image(&io, &tls, NULL);
+        ret = preview   ? preview_captures(&io, &tls)
+              : compare ? compare_captures(&io, &tls)
+                        : capture_image(&io, &tls, NULL);
     }
   }
   if (capture) {

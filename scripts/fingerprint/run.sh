@@ -23,10 +23,10 @@ if ! grep -Eq "^[0-9a-f]{64}  $binary\$" SHA256SUMS; then
   exit 1
 fi
 probe_args=()
-if [[ $# == 1 && ($1 == --check-hash || $1 == --check-clienthello || $1 == --verify-tls || $1 == --capture-one || $1 == --compare || $1 == --identify || $1 == --calibration || $1 == --compare-configured) ]]; then
+if [[ $# == 1 && ($1 == --check-hash || $1 == --check-clienthello || $1 == --verify-tls || $1 == --capture-one || $1 == --compare || $1 == --identify || $1 == --calibration || $1 == --compare-configured || $1 == --preview) ]]; then
   probe_args=("$1")
 elif [[ $# != 0 ]]; then
-  printf 'Unsupported argument. Supported flags: --check-hash, --check-clienthello, --verify-tls, --identify, --calibration, --capture-one, --compare, --compare-configured.\n' >&2
+  printf 'Unsupported argument. Supported flags: --check-hash, --check-clienthello, --verify-tls, --identify, --calibration, --capture-one, --compare, --compare-configured, --preview.\n' >&2
   exit 1
 fi
 release=$(<kernel-release)

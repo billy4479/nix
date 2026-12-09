@@ -1,11 +1,14 @@
 /* SPDX-License-Identifier: MIT */
+#define _POSIX_C_SOURCE 200809L
 #include "reference.h"
 #include "goodix_sift.h"
 #include "gxfp5120.h"
+#include <fcntl.h>
 #include <math.h>
 #include <mbedtls/platform_util.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 static int cmp_double(const void *a, const void *b) {
   double x = *(const double *)a, y = *(const double *)b;
@@ -130,4 +133,62 @@ void compare_reference(const uint16_t (*images)[PIXEL_COUNT], size_t count,
     if (features[i])
       gx_sift_free(features[i]);
   g_free(features);
+}
+
+static int write_pgm(const char *name, const double *img, int w, int h) {
+  size_t n = (size_t)w * (size_t)h;
+  double *sorted = g_memdup2(img, n * sizeof(double));
+  qsort(sorted, n, sizeof(double), cmp_double);
+  double lo = sorted[n / 100], hi = sorted[(n * 99) / 100];
+  double scale = hi > lo + 1e-6 ? 255.0 / (hi - lo) : 0.0;
+  int fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                0600);
+  if (fd < 0) {
+    g_free(sorted);
+    return -1;
+  }
+  FILE *f = fdopen(fd, "wb");
+  if (!f) {
+    close(fd);
+    g_free(sorted);
+    return -1;
+  }
+  fprintf(f, "P5\n%d %d\n255\n", w, h);
+  for (size_t i = 0; i < n; i++) {
+    double v = (img[i] - lo) * scale;
+    uint8_t b = v <= 0.0 ? 0 : v >= 255.0 ? 255 : (uint8_t)lround(v);
+    fputc(b, f);
+  }
+  int ret = fclose(f) == 0 ? 0 : -1;
+  mbedtls_platform_zeroize(sorted, n * sizeof(double));
+  g_free(sorted);
+  return ret;
+}
+
+int save_preview_pgms(const uint16_t touched[PIXEL_COUNT],
+                      const uint16_t untouched[PIXEL_COUNT]) {
+  enum { N = GX_IMG_W * GX_IMG_H };
+  double raw[N], deb[N], bg[N];
+  for (size_t y = 0; y < GX_IMG_H; y++)
+    for (size_t x = 0; x < GX_IMG_W; x++) {
+      size_t wire = x * PIXEL_WIDTH + y + 3;
+      raw[y * GX_IMG_W + x] = touched[wire];
+      deb[y * GX_IMG_W + x] = touched[wire];
+      bg[y * GX_IMG_W + x] = (double)touched[wire] - (double)untouched[wire];
+    }
+  gx_img_deband(deb, GX_IMG_W, GX_IMG_H);
+  gx_img_deband(bg, GX_IMG_W, GX_IMG_H);
+  report_spectrum(raw, deb, "_preview_raw", 1);
+  report_spectrum(raw, bg, "_preview_bg", 1);
+  int ret = write_pgm("touched-raw.pgm", raw, GX_IMG_W, GX_IMG_H) == 0 &&
+                    write_pgm("touched-debanded.pgm", deb, GX_IMG_W,
+                              GX_IMG_H) == 0 &&
+                    write_pgm("touched-bgsub-debanded.pgm", bg, GX_IMG_W,
+                              GX_IMG_H) == 0
+                ? 0
+                : -1;
+  mbedtls_platform_zeroize(raw, sizeof(raw));
+  mbedtls_platform_zeroize(deb, sizeof(deb));
+  mbedtls_platform_zeroize(bg, sizeof(bg));
+  return ret;
 }
