@@ -62,10 +62,10 @@ let
     (lib.getExe pkgs.chromium)
     "--set"
     "AGENTUP_URL"
-    "https://agent-up.internal.${domain}"
+    "https://agent-up.${domain}"
     "--set"
     "SEARXNG_BASE_URL"
-    "https://searxng.internal.${domain}"
+    "https://searxng.${domain}"
     "--set"
     "SEARXNG_SAFE_SEARCH"
     "0"

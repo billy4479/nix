@@ -19,5 +19,5 @@ sudo exec-in-container certbot certbot certonly \
   --cert-name agent-preview.polpetta.online \
   --dns-cloudflare --dns-cloudflare-credentials /cloudflare.ini \
   --dns-cloudflare-propagation-seconds 60 \
-  -d '*.preview.internal.polpetta.online' -d '*.preview.polpetta.online'
+  -d '*.preview.polpetta.online'
 ```

@@ -1,5 +1,6 @@
 {
   pkgs,
+  domain,
   serverone,
   vps,
 }:
@@ -29,6 +30,10 @@ let
     "blackbox"
   ];
   python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
+  bindConfig =
+    (lib.findFirst (
+      v: v.containerPath == "/etc/bind"
+    ) (throw "Missing bind9:/etc/bind") serverone.polpetta.services.bind9.container.volumes).hostPath;
 in
 assert lib.assertMsg (lib.all (
   consumer: lib.elem consumer.unit consumer.restarts
@@ -82,8 +87,29 @@ assert lib.assertMsg (
 assert lib.assertMsg
   (lib.elem "derper-derp-cert-sync.service" vps.systemd.services.derper-derp.after)
   "derper-derp must start after derper-derp-cert-sync";
-pkgs.runCommand "server-security-policy-test" { } # sh
+assert lib.assertMsg (lib.all (host: !(lib.hasSuffix ".internal.${domain}" host))
+  serverone.polpetta.generated.rebindNames
+) "rebindNames must not include legacy .internal.${domain} hosts";
+pkgs.runCommand "server-security-policy-test"
+  {
+    nativeBuildInputs = [ pkgs.bind ];
+  } # sh
   ''
+    if grep -F '.internal.${domain}' ${serverone.polpetta.generated.nginxVhostsFile}; then
+      echo "nginx vhosts must not include legacy .internal.${domain} hosts" >&2
+      exit 1
+    fi
+
+    for view in lan wg; do
+      named-checkzone -D "internal.${domain}" "${bindConfig}/$view-internal.zone" > "$view-internal.canonical"
+      grep -E '^internal\.${domain}\.\s+60\s+IN\s+A\s+' "$view-internal.canonical" >/dev/null
+      grep -E '^ns\.internal\.${domain}\.\s+60\s+IN\s+A\s+' "$view-internal.canonical" >/dev/null
+      if grep -E '^(\*|[^[:space:]]+\.)internal\.${domain}\.' "$view-internal.canonical" | grep -vE '^ns\.internal\.${domain}\.'; then
+        echo "unexpected child record in $view-internal.zone" >&2
+        exit 1
+      fi
+    done
+
     ${python}/bin/python3 - ${../services/services/headscale/headscale.yaml} ${../services/services/postgresql/pg_hba.conf} <<'PY'
     import sys
     import yaml

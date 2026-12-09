@@ -11,7 +11,7 @@
       postBuild = # sh
         ''
           wrapProgram "$out/bin/agent-up" \
-            --set AGENTUP_URL "https://agent-up.internal.${domain}"
+            --set AGENTUP_URL "https://agent-up.${domain}"
         '';
     })
   ];

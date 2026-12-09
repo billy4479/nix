@@ -138,46 +138,6 @@ let
 
   domainOf = name: svc: if svc.web.domain != null then svc.web.domain else "${name}.${domain}";
 
-  # Temporary app-origin overlap. tsidp has exactly one vhost/issuer at a time.
-  legacyDomainOf =
-    name: svc:
-    let
-      primary = domainOf name svc;
-    in
-    if svc.web.access == "public" || name == "tsidp" then
-      null
-    else
-      "${lib.removeSuffix ".${domain}" primary}.internal.${domain}";
-
-  webRoutes = lib.concatLists (
-    lib.mapAttrsToList (
-      name: svc:
-      let
-        legacy = legacyDomainOf name svc;
-      in
-      [
-        {
-          inherit svc;
-          host = domainOf name svc;
-          legacyRedirect = false;
-        }
-      ]
-      ++ lib.optional (legacy != null) {
-        inherit svc;
-        host = legacy;
-        # These apps have a single configured browser origin. Retain old
-        # bookmarks via an ACL-checked, uncached redirect, not a second origin.
-        legacyRedirect = lib.elem name [
-          "ff"
-          "grafana"
-          "headplane"
-          "outline"
-        ];
-        canonical = domainOf name svc;
-      }
-    ) servicesWithWeb
-  );
-
   rawEntries = lib.concatMap (
     name:
     map (raw: {
@@ -235,9 +195,9 @@ let
       ++ [ "  deny all;" ];
 
   vhostLines =
-    route:
+    name: svc:
     let
-      web = route.svc.web;
+      web = svc.web;
       admin = web.access == "admin-only";
       extraLines = lib.filter (l: l != "") (
         lib.optionals (web.nginx.extraConfig != "") (lib.splitString "\n" web.nginx.extraConfig)
@@ -260,7 +220,7 @@ let
     ++ [
       "  http2 on;"
       ""
-      "  server_name ${route.host};"
+      "  server_name ${domainOf name svc};"
       ""
       "  include /etc/nginx/snippets/tls.conf;"
     ]
@@ -280,34 +240,22 @@ let
         ++ (map (cidr: "  allow ${cidr};") web.allowedSources)
         ++ [ "  deny all;" ]
     )
-    ++ (
-      if route.legacyRedirect then
-        [
-          # try_files runs after the access phase; a direct return here would
-          # bypass allow/deny. Do not expose or cache a redirect on denied requests.
-          "  root /var/empty;"
-          "  location / { try_files \"\" @canonical; }"
-          "  location @canonical {"
-          "    add_header Cache-Control no-store always;"
-          "    return 307 https://${route.canonical}$request_uri;"
-          "  }"
-        ]
-      else
-        [
-          "  location / {"
-          "    include /etc/nginx/snippets/proxy.conf;"
-        ]
-        ++ map (l: "      ${l}") extraLines
-        ++ [ "  }" ]
-    )
-    ++ [ "}" ];
+    ++ [
+      "  location / {"
+      "    include /etc/nginx/snippets/proxy.conf;"
+    ]
+    ++ map (l: "      ${l}") extraLines
+    ++ [
+      "  }"
+      "}"
+    ];
 
   # proxy.conf resolves its upstream through $backend, which the vhost include
   # defines; per-service vhosts are generated, nginx.conf only carries
   # infrastructure blocks.
-  backendMapLines = map (
-    { host, svc, ... }: "  ${host}  10.0.1.${toString svc.container.id}:${toString svc.web.port};"
-  ) webRoutes;
+  backendMapLines = lib.mapAttrsToList (
+    name: svc: "  ${domainOf name svc}  10.0.1.${toString svc.container.id}:${toString svc.web.port};"
+  ) servicesWithWeb;
 
   previewVhost = # nginx
     ''
@@ -360,7 +308,7 @@ let
         "}"
         ""
       ]
-      ++ lib.concatMap (route: vhostLines route ++ [ "" ]) webRoutes
+      ++ lib.concatMap (name: vhostLines name services.${name} ++ [ "" ]) (lib.attrNames servicesWithWeb)
       ++ lib.optional preview.enable previewVhost
     )
   );
@@ -389,7 +337,7 @@ let
   duplicates =
     list: lib.attrNames (lib.filterAttrs (_: v: lib.length v > 1) (lib.groupBy (x: x) list));
 
-  webDomains = map (route: route.host) webRoutes;
+  webDomains = lib.mapAttrsToList domainOf servicesWithWeb;
   # Owners reserved by the hand-written nginx and split-DNS configuration.
   reservedHosts = map lib.toLower (
     [ domain ]
@@ -683,15 +631,6 @@ in
           name: "${domainOf name adminWeb.${name}}. IN A ${adminIngress.address}\n"
         ) (lib.attrNames adminWeb);
         description = "Admin web DNS overrides for the tailnet apex zone.";
-      };
-
-      legacyAdminDnsRecords = lib.mkOption {
-        type = lib.types.lines;
-        readOnly = true;
-        default = lib.concatMapStrings (
-          name: "${legacyDomainOf name adminWeb.${name}}. IN A ${adminIngress.address}\n"
-        ) (lib.attrNames adminWeb);
-        description = "Temporary admin web DNS overrides for the tailnet internal zone.";
       };
 
       rawFirewallFile = lib.mkOption {

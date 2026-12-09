@@ -29,7 +29,7 @@
     };
   };
   server-policy = import ../tests/server-policy.nix {
-    inherit pkgs;
+    inherit pkgs domain;
     serverone = hosts.nixosConfigurations.serverone.config;
     vps = hosts.nixosConfigurations.vps-proxy.config;
   };
