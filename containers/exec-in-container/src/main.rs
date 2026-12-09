@@ -7,6 +7,7 @@ use std::process::{Command, ExitCode};
 const SYSTEMCTL: &str = env!("SYSTEMCTL_PATH");
 const NSENTER: &str = env!("NSENTER_PATH");
 const ALLOWED_CONTAINERS: &str = env!("ALLOWED_CONTAINERS");
+const CONTAINER_ENVS: &str = env!("CONTAINER_ENVS");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ContainerIdentity {
@@ -89,15 +90,38 @@ fn resolve_main_pid(container: &str) -> Result<u32, String> {
     Ok(pid)
 }
 
+fn env_for(container: &str) -> Vec<(&'static str, &'static str)> {
+    CONTAINER_ENVS
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            let name = parts.next()?;
+            let key = parts.next()?;
+            let value = parts.next()?;
+            (name == container).then_some((key, value))
+        })
+        .collect()
+}
+
 fn nsenter_command(
     pid: u32,
     identity: ContainerIdentity,
+    env_vars: &[(&str, &str)],
     command_and_args: impl IntoIterator<Item = OsString>,
 ) -> Command {
     let mut command = Command::new(NSENTER);
+    command.env_clear();
+    let mut has_path = false;
+    for &(key, value) in env_vars {
+        if key == "PATH" {
+            has_path = true;
+        }
+        command.env(key, value);
+    }
+    if !has_path {
+        command.env("PATH", "/bin:/usr/bin");
+    }
     command
-        .env_clear()
-        .env("PATH", "/bin:/usr/bin")
         .arg("--target")
         .arg(pid.to_string())
         .arg("--mount")
@@ -148,7 +172,14 @@ fn main() -> ExitCode {
         }
     };
 
-    let error = nsenter_command(pid, identity, std::iter::once(command).chain(args)).exec();
+    let env_vars = env_for(container_name);
+    let error = nsenter_command(
+        pid,
+        identity,
+        &env_vars,
+        std::iter::once(command).chain(args),
+    )
+    .exec();
     eprintln!(
         "exec-in-container: failed to execute nsenter: {}",
         error.kind()
@@ -173,6 +204,7 @@ mod tests {
                 uid: "5021",
                 gid: "5000",
             },
+            &[],
             [
                 OsString::from("ls"),
                 OsString::from("-la"),
@@ -184,26 +216,35 @@ mod tests {
         assert_eq!(
             command_args(&command),
             [
-                "--target",
-                "4242",
-                "--mount",
-                "--net",
-                "--ipc",
-                "--uts",
-                "--setuid",
-                "5021",
-                "--setgid",
-                "5000",
-                "--",
-                "ls",
-                "-la",
-                "/tmp",
+                "--target", "4242", "--mount", "--net", "--ipc", "--uts", "--setuid", "5021",
+                "--setgid", "5000", "--", "ls", "-la", "/tmp",
             ]
             .map(OsString::from)
         );
         assert_eq!(
             command.get_envs().collect::<Vec<_>>(),
             [(OsStr::new("PATH"), Some(OsStr::new("/bin:/usr/bin")))]
+        );
+    }
+
+    #[test]
+    fn preserves_configured_container_env() {
+        let command = nsenter_command(
+            4242,
+            ContainerIdentity {
+                uid: "5021",
+                gid: "5000",
+            },
+            &[("HOME", "/home/t3"), ("PATH", "/bin")],
+            [OsString::from("env")],
+        );
+
+        assert_eq!(
+            command.get_envs().collect::<Vec<_>>(),
+            [
+                (OsStr::new("HOME"), Some(OsStr::new("/home/t3"))),
+                (OsStr::new("PATH"), Some(OsStr::new("/bin"))),
+            ]
         );
     }
 
@@ -232,6 +273,7 @@ mod tests {
                 uid: "5021",
                 gid: "5000",
             },
+            &[],
             hostile.map(OsString::from),
         );
         let args = command_args(&command);
@@ -249,6 +291,7 @@ mod tests {
                 uid: "5021",
                 gid: "5000",
             },
+            &[],
             [non_utf8.clone()],
         );
 

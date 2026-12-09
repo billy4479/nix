@@ -8,9 +8,21 @@ let
   deniedExecContainers = [ ];
   allowedExecContainerConfigs = removeAttrs config.polpetta.containers deniedExecContainers;
   allowedExecContainers = lib.mapAttrs (_: container: container.uid) allowedExecContainerConfigs;
+  allowedExecContainerEnvs = lib.mapAttrs (
+    _: container:
+    container.environment
+    // {
+      PATH = container.environment.PATH or "/bin:/usr/bin";
+      TZ = config.time.timeZone;
+    }
+    // lib.optionalAttrs container.hostNixDaemon {
+      NIX_REMOTE = "daemon";
+    }
+  ) allowedExecContainerConfigs;
   safeExecCapabilities = [ "CAP_NET_BIND_SERVICE" ];
   execInContainer = pkgs.callPackage ../../../containers/exec-in-container {
     allowedContainers = allowedExecContainers;
+    containerEnvs = allowedExecContainerEnvs;
   };
   rawFirewallRemoval =
     pkgs.writeText "remove-polpetta-raw.nft" # nftables

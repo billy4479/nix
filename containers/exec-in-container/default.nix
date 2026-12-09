@@ -5,6 +5,7 @@
   util-linux,
 
   allowedContainers,
+  containerEnvs ? { },
 }:
 rustPlatform.buildRustPackage {
   pname = "exec-in-container";
@@ -19,6 +20,13 @@ rustPlatform.buildRustPackage {
     NSENTER_PATH = lib.getExe' util-linux "nsenter";
     ALLOWED_CONTAINERS = lib.concatStringsSep "\n" (
       lib.mapAttrsToList (name: uid: "${name}\t${toString uid}\t5000") allowedContainers
+    );
+    CONTAINER_ENVS = lib.concatStringsSep "\n" (
+      lib.concatLists (
+        lib.mapAttrsToList (
+          name: envs: lib.mapAttrsToList (key: value: "${name}\t${key}\t${value}") envs
+        ) containerEnvs
+      )
     );
   };
 
