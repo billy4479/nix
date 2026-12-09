@@ -1,0 +1,324 @@
+diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp5120/gxfp5120-proto.c
+--- a/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:32:39.149730174 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:33:19.946875116 +0000
+@@ -7,6 +7,7 @@
+ #include "goodix_sift.h"
+ 
+ #include <errno.h>
++#include <openssl/crypto.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -97,8 +98,27 @@
+                         memcpy (d->fdt_frame, acc + i, 24);
+                         d->fdt_ok = TRUE;
+                     }
+-                    if (total >= 28 && acc[i + 4] == 0xae && acc[i + 5] == 0x15)
+-                        d->ae_tls = (acc[i + 8] >> 1) & 1; /* payload[1] bit 0x02 */
++                    if (b0 == 0xa0 && total >= 8) {
++                        uint8_t csum = 0;
++                        for (size_t k = 4; k < total; k++)
++                            csum = (uint8_t) (csum + acc[i + k]);
++                        if (csum == 0xaa) {
++                            if (total == 10 && acc[i + 4] == 0xb0 &&
++                                acc[i + 5] == 0x03 && acc[i + 6] == 0x00) {
++                                d->ack_cmd = acc[i + 7] & 0xfe;
++                                d->ack_ok = (acc[i + 8] & 1) != 0;
++                            }
++                            if (total == 72 && acc[i + 4] == 0xa6 &&
++                                acc[i + 5] == 0x41 && acc[i + 6] == 0x00) {
++                                memcpy (d->otp, acc + i + 7, GX_OTP_LEN);
++                                d->otp_ok = TRUE;
++                            }
++                            if (total >= 28 && acc[i + 4] == 0xae && acc[i + 5] == 0x15) {
++                                d->ae_tls = (acc[i + 8] >> 1) & 1;    /* payload[1] bit 0x02 */
++                                d->ae_locked = (acc[i + 8] >> 3) & 1; /* payload[1] bit 0x08 */
++                            }
++                        }
++                    }
+                     if (d->exit_prefix_len && total >= d->exit_prefix_len &&
+                         memcmp (acc + i, d->exit_prefix, d->exit_prefix_len) == 0)
+                         d->exit_hit = TRUE;
+@@ -133,10 +153,8 @@
+ }
+ 
+ static int
+-send_cmd (GxDev *d, const char *hex, int drain)
++send_frame (GxDev *d, const uint8_t *f, size_t fl, int drain)
+ {
+-    uint8_t f[1024];
+-    size_t fl = hex2bin (hex, f, sizeof (f));
+     uint8_t acc[8192];
+     size_t accn = 0;
+ 
+@@ -152,6 +170,30 @@
+     return 0;
+ }
+ 
++static int
++send_cmd (GxDev *d, const char *hex, int drain)
++{
++    uint8_t f[1024];
++    size_t fl = hex2bin (hex, f, sizeof (f));
++
++    return send_frame (d, f, fl, drain);
++}
++
++static gboolean
++send_frame_with_ack (GxDev *d, const uint8_t *f, size_t fl, uint8_t cmd, int drain)
++{
++    for (int attempt = 0; attempt < 3; attempt++) {
++        g_usleep (20000);
++        d->ack_cmd = 0;
++        d->ack_ok = FALSE;
++        if (send_frame (d, f, fl, drain) < 0)
++            return FALSE;
++        if (d->ack_ok && d->ack_cmd == (cmd & 0xfe))
++            return TRUE;
++    }
++    return FALSE;
++}
++
+ static void
+ set_exit (GxDev *d, const char *hex)
+ {
+@@ -210,14 +252,21 @@
+ {
+     const char *env = g_getenv ("GXFP5120_CONFIG");
+ 
+-    if (env && *env && load_hex_file (env, d->cfg90, sizeof (d->cfg90), &d->cfg90_len))
++    d->cfg90_override = FALSE;
++    if (env && *env && load_hex_file (env, d->cfg90, sizeof (d->cfg90), &d->cfg90_len)) {
++        d->cfg90_override = TRUE;
+         return TRUE;
++    }
+     for (size_t i = 0; i < G_N_ELEMENTS (cfg_paths); i++)
+-        if (load_hex_file (cfg_paths[i], d->cfg90, sizeof (d->cfg90), &d->cfg90_len))
++        if (load_hex_file (cfg_paths[i], d->cfg90, sizeof (d->cfg90), &d->cfg90_len)) {
++            d->cfg90_override = TRUE;
+             return TRUE;
++        }
++    d->cfg90_len = gx_calib_default_cfg90 (d->cfg90, sizeof (d->cfg90));
++    if (d->cfg90_len == GX_CFG90_LEN)
++        return TRUE;
+     g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
+-                 "90-config frame not found (tried $GXFP5120_CONFIG, %s)",
+-                 cfg_paths[0]);
++                 "90-config frame not available");
+     return FALSE;
+ }
+ 
+@@ -226,35 +275,59 @@
+ static gboolean
+ mount_cold (GxDev *d, GError **error)
+ {
+-    char cfg_hex[2048];
+     uint8_t fr[256];
++    uint8_t dac_frame[GX_DAC_FRAME_LEN];
++    gboolean have_dac = FALSE;
+     size_t fl;
+ 
+     gx_tls_clear (&d->tls);
+ 
+-    send_cmd (d, "a00600a6d503000000d2", 12);  /* D5 session-cleanup */
+-    send_cmd (d, "a00600a6a803000000ff", 12);  /* A8 version */
+-    send_cmd (d, "a00600a697030001010e", 12);  /* 97 install */
+-    fl = build_ae_frame (fr);
+-    {
+-        char hx[40];
+-        for (size_t k = 0; k < fl; k++)
+-            sprintf (hx + 2 * k, "%02x", fr[k]);
+-        hx[2 * fl] = 0;
+-        send_cmd (d, hx, 12);
+-    }
+-    send_cmd (d, "a00600a6a803000000ff", 12);  /* A8 again */
+-    send_cmd (d, "a00c00ace40900030002bb00000000fd", 16);  /* E4 challenge */
+-    send_cmd (d, "a00600a6a203000114f0", 12);  /* A2-1 */
+-    send_cmd (d, "a00900a982060000000004001e", 12);  /* 82 */
+-    send_cmd (d, "a00600a6a60300000001", 16);  /* A6 s2h */
+-    send_cmd (d, "a00600a6a203000114f0", 12);  /* A2-2 */
+-    send_cmd (d, "a00600a6700300140023", 12);  /* 70 */
+-    send_cmd (d, "a00c00ac980900780bb900b800b7005e", 12);  /* 98 */
+-    for (size_t k = 0; k < d->cfg90_len; k++)
+-        sprintf (cfg_hex + 2 * k, "%02x", d->cfg90[k]);
+-    cfg_hex[2 * d->cfg90_len] = 0;
+-    send_cmd (d, cfg_hex, 20);                 /* 90 config */
++    /* OEM init_FPSensor sequence for chip 2504:
++     * A8 version -> A2 reset (50 ms) -> 82 chip ID -> A6 OTP (before 97!). */
++    send_cmd (d, "a00600a6a803000000ff", 12);
++    send_cmd (d, "a00600a6a203000114f0", 12);
++    g_usleep (50000);
++    send_cmd (d, "a00900a982060000000004001e", 12);
++
++    d->otp_ok = FALSE;
++    for (int attempt = 0; attempt < 3 && !d->otp_ok; attempt++) {
++        g_usleep (20000);
++        send_cmd (d, "a00600a6a60300000001", 24);
++    }
++
++    if (d->otp_ok) {
++        have_dac = gx_calib_build_dac (d->otp, dac_frame);
++        if (!d->cfg90_override && d->cfg90_len == GX_CFG90_LEN) {
++            if (!gx_calib_patch_cfg90 (d->otp, d->cfg90))
++                g_warning ("gxfp5120: OTP CRC/redundancy check failed; using base 0x90 config");
++            else
++                g_debug ("mount: patched 0x90 config and 0x98 DACs from sensor OTP");
++        }
++        OPENSSL_cleanse (d->otp, sizeof (d->otp));
++    } else {
++        g_warning ("gxfp5120: OTP read unavailable; falling back to default DAC/config");
++    }
++
++    /* Post-OTP OEM init: D5 unlock -> 97 SetDriverState(1) -> A2 reset -> 70 idle -> 98 -> 90 -> D1. */
++    send_cmd (d, "a00600a6d503000000d2", 12);
++    g_usleep (100000);
++    send_cmd (d, "a00600a697030001010e", 12);
++    g_usleep (10000);
++    send_cmd (d, "a00600a6a203000114f0", 12);
++    g_usleep (50000);
++    send_cmd (d, "a00600a6700300140023", 12);
++
++    if (have_dac) {
++        if (!send_frame_with_ack (d, dac_frame, sizeof (dac_frame), 0x98, 16))
++            g_warning ("gxfp5120: no ACK for calibrated 0x98 SetDac");
++    } else {
++        g_usleep (20000);
++        send_cmd (d, "a00c00ac980900780bb900b800b7005e", 16);
++    }
++
++    if (!send_frame_with_ack (d, d->cfg90, d->cfg90_len, 0x90, 24))
++        g_warning ("gxfp5120: no ACK for 0x90 configuration");
++
+     send_cmd (d, "a00600a6d103000000d6", 12);  /* D1 */
+ 
+     /* ClientHello arrives during/after the D1 drain */
+@@ -271,7 +344,7 @@
+ 
+     fl = gx_tls_build_sh (&d->tls, fr);
+     gx_ec_write_milan (&d->ec, fr, fl);
+-    g_usleep (4000);
++    g_usleep (60000); /* OEM ITE EC pacing after ServerHello */
+     fl = gx_tls_build_shd (fr);
+     gx_ec_write_milan (&d->ec, fr, fl);
+     g_usleep (4000);
+@@ -293,37 +366,30 @@
+     g_usleep (100000);
+     fl = gx_tls_build_ccs (fr);
+     gx_ec_write_milan (&d->ec, fr, fl);
+-    g_usleep (400000);
++    g_usleep (60000); /* OEM ITE EC pacing after ChangeCipherSpec */
+     fl = gx_tls_build_finished (&d->tls, fr);
+     if (fl == 0) {
+         g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "finished build failed");
+         return FALSE;
+     }
+     gx_ec_write_milan (&d->ec, fr, fl);
++    g_usleep (60000); /* OEM ITE EC pacing after Finished */
+     read_phase (d, 0.1);
+ 
+-    /* post-TLS session setup */
+-    send_cmd (d, "a00600a6d403000000d3", 6);   /* D4-2 */
++    /* post-TLS session setup: wait 20 ms, send D4 UnlockTls, poll AE state up to 3x */
++    g_usleep (20000);
++    send_cmd (d, "a00600a6d403000000d3", 12);
+     d->ae_tls = -1;
+-    {
+-        char hx[40];
++    d->ae_locked = 0;
++    for (int poll = 0; poll < 3 && d->ae_tls != 1; poll++) {
++        g_usleep (20000);
+         fl = build_ae_frame (fr);
+-        for (size_t k = 0; k < fl; k++)
+-            sprintf (hx + 2 * k, "%02x", fr[k]);
+-        hx[2 * fl] = 0;
+-        send_cmd (d, hx, 6);
+-        if (d->ae_tls != 1) {
+-            g_usleep (20000);
+-            send_cmd (d, "a00600a6d503000000d2", 6);
+-            g_usleep (20000);
+-            fl = build_ae_frame (fr);
+-            for (size_t k = 0; k < fl; k++)
+-                sprintf (hx + 2 * k, "%02x", fr[k]);
+-            hx[2 * fl] = 0;
+-            send_cmd (d, hx, 6);
++        send_frame (d, fr, fl, 12);
++        if (d->ae_locked && d->ae_tls != 1) {
++            send_cmd (d, "a00600a6d403000000d3", 12);
+         }
+     }
+-    g_debug ("mount: post-finished AE tls=%d", d->ae_tls);
++    g_debug ("mount: post-finished AE tls=%d locked=%d", d->ae_tls, d->ae_locked);
+     if (d->ae_tls != 1) {
+         g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                      "sensor did not mount (tls=0)");
+@@ -826,8 +892,11 @@
+         d->spi_path = g_strdup (env);
+     else if (spidev_override && *spidev_override)
+         d->spi_path = g_strdup (spidev_override);
+-    else
+-        d->spi_path = g_strdup ("/dev/spidev0.0");
++    else {
++        g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
++                     "no GXFP5120 spidev path provided");
++        return FALSE;
++    }
+     env = g_getenv ("GXFP5120_GPIOCHIP");
+     d->gpio_path = g_strdup (env && *env ? env : "/dev/gpiochip0");
+     env = g_getenv ("GXFP5120_GPIO_LINE");
+diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.c b/libfprint/drivers/gxfp5120/gxfp5120.c
+--- a/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:32:39.149730174 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:32:48.219762388 +0000
+@@ -597,9 +597,9 @@
+   else if (udev_spi && *udev_spi)
+     spi = udev_spi;
+   else
+-    spi = "/dev/spidev0.0";
++    spi = NULL;
+ 
+-  if (g_file_test (spi, G_FILE_TEST_EXISTS))
++  if (spi && g_file_test (spi, G_FILE_TEST_EXISTS))
+     {
+       self->spidev_path = g_strdup (spi);
+       fpi_device_probe_complete (dev, "gxfp5120-spi", NULL, NULL);
+diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.h b/libfprint/drivers/gxfp5120/gxfp5120.h
+--- a/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:32:39.148730170 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:32:48.183762260 +0000
+@@ -34,6 +34,17 @@
+ #define GX_NOFINGER_MIN 1200.0
+ #define GX_ENROLL_MIN_MATCH 10 /* logging bar for stage-vs-prior-view scores (not enforced) */
+ #define GX_ENROLL_STAGES 10
++#define GX_OTP_LEN 64
++#define GX_CFG90_LEN 232
++#define GX_DAC_FRAME_LEN 16
++
++/* ---- OEM OTP calibration ---- */
++
++size_t   gx_calib_default_cfg90 (uint8_t *out, size_t max);
++gboolean gx_calib_patch_cfg90 (const uint8_t otp[GX_OTP_LEN],
++                               uint8_t frame[GX_CFG90_LEN]);
++gboolean gx_calib_build_dac (const uint8_t otp[GX_OTP_LEN],
++                             uint8_t frame[GX_DAC_FRAME_LEN]);
+ 
+ /* ---- transport ---- */
+ 
+@@ -107,6 +118,12 @@
+     uint8_t  fdt_frame[32];
+     gboolean fdt_ok;
+     int      ae_tls;              /* last mcu-state query: isTlsConnected bit */
++    int      ae_locked;           /* last mcu-state query: isLocked bit */
++
++    uint8_t  otp[GX_OTP_LEN];
++    gboolean otp_ok;
++    uint8_t  ack_cmd;
++    gboolean ack_ok;
+ 
+     uint8_t  exit_prefix[8];
+     size_t   exit_prefix_len;
+@@ -114,6 +131,7 @@
+ 
+     uint8_t  cfg90[1024];
+     size_t   cfg90_len;
++    gboolean cfg90_override;      /* TRUE if explicitly loaded from file */
+     const char *dump_dir;         /* optional debug dumps */
+ 
+     char    *spi_path;

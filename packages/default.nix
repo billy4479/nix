@@ -15,6 +15,7 @@ rec {
   byparr-python-env = byparrPackages.pythonEnv;
   byparr-stealthfox = byparrPackages.stealthfox;
   byparr-geoip = byparrPackages.geoip;
+  libfprint-gxfp5120 = callPackage ./libfprint-gxfp5120 { };
   libvpl-tools = callPackage ./libvpl-tools { };
   derper = callPackage ./derper { };
   tsidp = callPackage ./tsidp { };
