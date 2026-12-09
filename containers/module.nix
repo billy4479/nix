@@ -216,10 +216,14 @@ let
       );
 
       bind9Dns = lib.optionalString (containers ? bind9) "10.0.1.${toString containers.bind9.id}";
-      inferredDependencies =
-        lib.optional (name != "bind9" && bind9Dns != "" && cfg.dns == bind9Dns) "bind9"
-        ++ lib.optional (name != "nginx" && cfg.useNginx && containers ? nginx) "nginx";
-      dependencies = map (x: "${x}.service") (lib.unique (cfg.dependsOn ++ inferredDependencies));
+      requiredDependencies = map (x: "${x}.service") (
+        lib.unique (
+          cfg.dependsOn ++ lib.optional (name != "bind9" && bind9Dns != "" && cfg.dns == bind9Dns) "bind9"
+        )
+      );
+      wantedDependencies = lib.optional (
+        name != "nginx" && cfg.useNginx && containers ? nginx
+      ) "nginx.service";
       hasDevices = cfg.devices != [ ];
     in
     {
@@ -277,14 +281,17 @@ let
           "netns-${name}.service"
         ]
         ++ lib.optional (config.systemd.services ? polpetta-raw-firewall) "polpetta-raw-firewall.service"
-        ++ dependencies;
+        ++ requiredDependencies
+        ++ wantedDependencies;
 
         requires = [
           "network-online.target"
           "netns-${name}.service"
         ]
         ++ lib.optional (config.systemd.services ? polpetta-raw-firewall) "polpetta-raw-firewall.service"
-        ++ dependencies;
+        ++ requiredDependencies;
+
+        wants = wantedDependencies;
 
         bindsTo = [ "netns-${name}.service" ];
         partOf = [ "all-containers.target" ];
@@ -301,12 +308,11 @@ let
 
         preStart = # sh
           ''
-                        
             ${volumeDirScript {
               inherit uid gid;
               inherit (cfg) volumes;
             }}
-                        ${cfg.extraPreStart}
+            ${cfg.extraPreStart}
           '';
 
         serviceConfig = {
