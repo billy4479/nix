@@ -83,6 +83,8 @@ static int send_tls(void *ctx, const unsigned char *buf, size_t length) {
   uint8_t frame[256] = {0xcc, 0xf2, counter, counter >> 8,
                         0xb0, n,    0,       (uint8_t)(0xb0 + n)};
   memcpy(frame + 8, buf, n);
+  if (buf[0] == 0x14)
+    sensor_pause(100);
   if (sensor_write_fragment(io->fd, frame, (n + 11) & ~(size_t)3) != 0)
     return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
   io->sent++;
@@ -400,6 +402,10 @@ static int prepare_capture(struct link *io) {
         return -1;
       }
       printf("capture_reunlock_ack=%s\n", acked ? "yes" : "no");
+    }
+    if ((state[9] & 0x20) && !(state[1] & 2)) {
+      puts("result=capture_mcu_tls_not_connected");
+      return -1;
     }
   }
   sensor_pause(20);
