@@ -12,7 +12,7 @@ let
 
   containerSubmodule = import ../containers/container-options.nix { inherit lib; };
 
-  hasContainers = options ? nerdctl-containers;
+  hasContainers = (options.polpetta or { }) ? containers;
 
   cidrType = lib.types.addCheck (lib.types.strMatching "([0-9]{1,3}\\.){3}[0-9]{1,3}(/[0-9]{1,2})?") (
     value:
@@ -197,8 +197,8 @@ let
       preview
       ;
     nginxAddress =
-      if hasContainers && config.nerdctl-containers ? nginx then
-        "10.0.1.${toString config.nerdctl-containers.nginx.id}"
+      if hasContainers && config.polpetta.containers ? nginx then
+        "10.0.1.${toString config.polpetta.containers.nginx.id}"
       else
         null;
   };
@@ -514,7 +514,7 @@ in
             options = {
               container = lib.mkOption {
                 type = containerSubmodule;
-                description = "The service's single container (mirrored into nerdctl-containers).";
+                description = "The service's single container (mirrored into polpetta.containers).";
               };
 
               web = lib.mkOption {
@@ -761,47 +761,49 @@ in
     };
   };
 
-  config = {
-    assertions =
-      assertionEntries
-      ++ lib.optionals preview.enable [
-        {
-          assertion = services ? t3code;
-          message = "polpetta.agentPreview requires T3 Code";
-        }
-        {
-          assertion = lib.all (d: d != preview.hostname && !lib.hasSuffix ".${preview.hostname}" d) (
-            map lib.toLower (webDomains ++ map (e: "${e.raw.record}.${domain}") recordEntries)
-          );
-          message = "polpetta.agentPreview reserves the preview hostname and its subdomains";
-        }
-      ];
+  config = lib.mkMerge [
+    {
+      assertions =
+        assertionEntries
+        ++ lib.optionals preview.enable [
+          {
+            assertion = services ? t3code;
+            message = "polpetta.agentPreview requires T3 Code";
+          }
+          {
+            assertion = lib.all (d: d != preview.hostname && !lib.hasSuffix ".${preview.hostname}" d) (
+              map lib.toLower (webDomains ++ map (e: "${e.raw.record}.${domain}") recordEntries)
+            );
+            message = "polpetta.agentPreview reserves the preview hostname and its subdomains";
+          }
+        ];
 
-    polpetta.generated = {
-      dnatForwards = dnatForwards;
+      polpetta.generated = {
+        dnatForwards = dnatForwards;
 
-      probeHttpTargets = httpProbeTargets;
-      probeTcpTargets = tcpProbeTargets;
+        probeHttpTargets = httpProbeTargets;
+        probeTcpTargets = tcpProbeTargets;
 
-      # Pure data: defined on every host importing this module (the vps
-      # consumes the edge DNAT projection), even where nothing deploys it.
-      nginxVhostsFile = pkgs.writeText "polpetta-services-vhosts.conf" nginxVhostsText;
-      rebindNames =
-        webDomains
-        ++ map (e: "${e.raw.record}.${domain}") recordEntries
-        ++ lib.optional preview.enable preview.hostname;
-      bind9Records = bind9Records;
-      rawFirewallFile = pkgs.writeText "polpetta-raw-firewall.nft" rawFirewall.ruleset;
-    };
-  }
-  # Mirroring is the only container-dependent part: service files keep
-  # evaluating on hosts without the containers module, where this turns into
-  # a no-op.
-  // lib.optionalAttrs hasContainers {
-    # web implies the nginx vhost; a container-level `useNginx = false` cannot
-    # win here (the vhost would point at a container nginx never waits for).
-    nerdctl-containers = lib.mapAttrs (
-      name: svc: svc.container // lib.optionalAttrs (svc.web != null) { useNginx = true; }
-    ) services;
-  };
+        # Pure data: defined on every host importing this module (the vps
+        # consumes the edge DNAT projection), even where nothing deploys it.
+        nginxVhostsFile = pkgs.writeText "polpetta-services-vhosts.conf" nginxVhostsText;
+        rebindNames =
+          webDomains
+          ++ map (e: "${e.raw.record}.${domain}") recordEntries
+          ++ lib.optional preview.enable preview.hostname;
+        bind9Records = bind9Records;
+        rawFirewallFile = pkgs.writeText "polpetta-raw-firewall.nft" rawFirewall.ruleset;
+      };
+    }
+    # Mirroring is the only container-dependent part: service files keep
+    # evaluating on hosts without the containers module, where this turns into
+    # a no-op.
+    (lib.optionalAttrs hasContainers {
+      # web implies the nginx vhost; a container-level `useNginx = false` cannot
+      # win here (the vhost would point at a container nginx never waits for).
+      polpetta.containers = lib.mapAttrs (
+        name: svc: svc.container // lib.optionalAttrs (svc.web != null) { useNginx = true; }
+      ) services;
+    })
+  ];
 }

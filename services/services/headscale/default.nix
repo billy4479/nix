@@ -17,7 +17,7 @@ let
 in
 {
   # headscale forwards tailnet traffic into the nerdctl bridge (subnet router).
-  boot.kernel.sysctl = lib.mkIf (options ? nerdctl-containers) {
+  boot.kernel.sysctl = lib.mkIf ((options.polpetta or { }) ? containers) {
     "net.ipv4.ip_forward" = 1;
     "net.ipv6.conf.all.forwarding" = 1;
   };

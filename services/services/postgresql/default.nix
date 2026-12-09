@@ -8,7 +8,7 @@
 let
   name = "postgresql";
   id = 130;
-  # Kept local (instead of reading config.nerdctl-containers) so this file
+  # Kept local (instead of reading config.polpetta.containers) so this file
   # stays evaluable on hosts without the containers module.
   # Must match containers/module.nix: uid = 5000 + id, gid = 5000.
   uid = 5000 + id;
@@ -93,7 +93,7 @@ let
 in
 {
   # The database relies on optimistic overcommit for its memory accounting.
-  boot.kernel.sysctl."vm.overcommit_memory" = lib.mkIf (options ? nerdctl-containers) 1;
+  boot.kernel.sysctl."vm.overcommit_memory" = lib.mkIf ((options.polpetta or { }) ? containers) 1;
 
   polpetta.services.${name} = {
     container = {
@@ -138,9 +138,7 @@ in
       ];
 
       readOnlyRootfs = true;
-      extraOptions = [
-        "--shm-size=128m"
-      ];
+      shmSize = "128m";
       stopTimeout = 120;
     };
 
@@ -159,7 +157,7 @@ in
     ];
   };
 
-  assertions = lib.mkIf (options ? nerdctl-containers) [
+  assertions = lib.mkIf ((options.polpetta or { }) ? containers) [
     {
       assertion = pkgs.postgresql_18.version == postgresqlVersion;
       message = "PostgreSQL changed from ${postgresqlVersion} to ${pkgs.postgresql_18.version}. Review the release notes before updating the version guard.";
@@ -174,7 +172,7 @@ in
     }
   ];
 
-  systemd.services.postgresql-init = lib.mkIf (options ? nerdctl-containers) {
+  systemd.services.postgresql-init = lib.mkIf ((options.polpetta or { }) ? containers) {
     description = "Explicitly initialize the PostgreSQL 18 data directory";
     path = [ postgresql ];
     environment = {
@@ -192,18 +190,17 @@ in
     unitConfig.RequiresMountsFor = dataDir;
   };
 
-  systemd.services.postgresql-backup = lib.mkIf (options ? nerdctl-containers) {
+  systemd.services.postgresql-backup = lib.mkIf ((options.polpetta or { }) ? containers) {
     description = "Dump all PostgreSQL databases to HDD backup storage";
     after = [
-      "nerdctl-${name}.service"
+      "container-${name}.service"
       "zfs-mount.service"
     ];
-    requires = [ "nerdctl-${name}.service" ];
+    requires = [ "container-${name}.service" ];
     path = with pkgs; [
       coreutils
       findutils
       gzip
-      nerdctl
     ];
     serviceConfig = {
       Type = "oneshot";
@@ -220,10 +217,7 @@ in
         tmp=$(mktemp "${backupDir}/.pg_dumpall.XXXXXX")
         trap 'rm -f "$tmp"' EXIT
 
-        nerdctl \
-          --address /run/containerd/containerd.sock \
-          --namespace default \
-          exec ${name} /bin/pg_dumpall \
+        ${lib.getExe config.system.build.execInContainer} ${name} /bin/pg_dumpall \
           --host=/tmp \
           --username=postgres \
           --clean \
@@ -244,7 +238,7 @@ in
       '';
   };
 
-  systemd.timers.postgresql-backup = lib.mkIf (options ? nerdctl-containers) {
+  systemd.timers.postgresql-backup = lib.mkIf ((options.polpetta or { }) ? containers) {
     wantedBy = [ "timers.target" ];
     timerConfig = {
       OnCalendar = "*-*-* 03:30:00";
@@ -253,21 +247,16 @@ in
     };
   };
 
-  systemd.services."nerdctl-${name}" = lib.mkIf (options ? nerdctl-containers) {
+  systemd.services."container-${name}" = lib.mkIf ((options.polpetta or { }) ? containers) {
     postStart = # sh
       ''
         missing_container_attempts=0
-        until ${lib.getExe pkgs.nerdctl} \
-          --address /run/containerd/containerd.sock \
-          --namespace default \
-          exec ${name} /bin/pg_isready \
+        until ${lib.getExe config.system.build.execInContainer} ${name} /bin/pg_isready \
           --host=/tmp \
           --username=postgres \
           --dbname=postgres; do
-          if ${lib.getExe pkgs.nerdctl} \
-            --address /run/containerd/containerd.sock \
-            --namespace default \
-            inspect ${name} >/dev/null 2>&1; then
+          pid=$(${lib.getExe' pkgs.systemd "systemctl"} show -p MainPID --value container-${name}.service 2>/dev/null || echo 0)
+          if [ -n "$pid" ] && [ "$pid" -gt 1 ] && kill -0 "$pid" 2>/dev/null; then
             missing_container_attempts=0
           else
             missing_container_attempts=$((missing_container_attempts + 1))
@@ -284,14 +273,13 @@ in
     unitConfig.RequiresMountsFor = dataDir;
   };
 
-  systemd.tmpfiles.rules = lib.mkIf (options ? nerdctl-containers) [
+  systemd.tmpfiles.rules = lib.mkIf ((options.polpetta or { }) ? containers) [
     "d ${dataDir} 0700 container-${toString uid} containers - -"
   ];
 
-  environment.systemPackages = lib.mkIf (options ? nerdctl-containers) [ pkgs.rsync ];
+  environment.systemPackages = lib.mkIf ((options.polpetta or { }) ? containers) [ pkgs.rsync ];
 
-  system.build = lib.mkIf (options ? nerdctl-containers) {
-    postgresqlImage = config.system.build.containerImages.${name};
+  system.build = lib.mkIf ((options.polpetta or { }) ? containers) {
     postgresqlPackage = postgresql;
     postgresqlTest = test;
   };

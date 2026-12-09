@@ -9,8 +9,8 @@ let
   name = "calendar-proxy";
 in
 {
-  sops.secrets.calendar-proxy-env = lib.mkIf (options ? nerdctl-containers) {
-    restartUnits = [ "nerdctl-calendar-proxy.service" ];
+  sops.secrets.calendar-proxy-env = lib.mkIf ((options.polpetta or { }) ? containers) {
+    restartUnits = [ "container-calendar-proxy.service" ];
   };
 
   polpetta.services.${name} = {

@@ -6,7 +6,7 @@
 }:
 {
   # TODO: Not sure if this is needed
-  networking.firewall = lib.mkIf (options ? nerdctl-containers) {
+  networking.firewall = lib.mkIf ((options.polpetta or { }) ? containers) {
     allowedTCPPorts = [ 22000 ];
     allowedUDPPorts = [
       22000

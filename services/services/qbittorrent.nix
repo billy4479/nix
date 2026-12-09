@@ -54,7 +54,7 @@ in
 
       # Resolve trackers through the tunnel too, not via the shared bind9.
       dns = "1.1.1.1";
-      extraOptions = [ "--sysctl=net.ipv6.conf.all.disable_ipv6=1" ];
+      netSysctls."net.ipv6.conf.all.disable_ipv6" = 1;
     };
 
     raw =

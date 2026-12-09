@@ -61,8 +61,8 @@ in
   # read-only store bind crash with EROFS. Reseeding on every start is
   # cheap and self-healing; version bumps land in a fresh directory while
   # the old one stays for reference.
-  systemd.services = lib.mkIf (options ? nerdctl-containers) {
-    "nerdctl-jellyfin".preStart =
+  systemd.services = lib.mkIf ((options.polpetta or { }) ? containers) {
+    "container-jellyfin".preStart =
       lib.mkAfter # sh
         ''
           plugdir=${baseSSDDir}/config/plugins/SSO-Auth/${ssoAuthPlugin.version}
@@ -123,9 +123,7 @@ in
         LIBVA_DRIVERS_PATH = "${pkgs.intel-media-driver}/lib/dri:${pkgs.intel-vaapi-driver}/lib/dri";
       };
 
-      extraOptions = [
-        "--device=/dev/dri:/dev/dri"
-      ];
+      devices = [ "/dev/dri" ];
     };
 
     web = {

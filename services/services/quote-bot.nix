@@ -19,14 +19,14 @@ in
   # - quote-bot/chat-polpetta
   # - quote-bot/chat-quotebook
   # DATABASE_PATH is not secret and set in the container environment.
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     quote-bot-telegram-token.key = "quote-bot/telegram-token";
     quote-bot-webhook-secret.key = "quote-bot/webhook-secret";
     quote-bot-chat-polpetta.key = "quote-bot/chat-polpetta";
     quote-bot-chat-quotebook.key = "quote-bot/chat-quotebook";
   };
 
-  sops.templates."quote-bot-env".content = lib.mkIf (options ? nerdctl-containers) (
+  sops.templates."quote-bot-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
     # sh
     ''
       TELEGRAM_BOT_TOKEN=${config.sops.placeholder."quote-bot-telegram-token"}
@@ -36,8 +36,8 @@ in
     ''
   );
 
-  sops.templates."quote-bot-env".restartUnits = lib.mkIf (options ? nerdctl-containers) [
-    "nerdctl-${name}.service"
+  sops.templates."quote-bot-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
+    "container-${name}.service"
   ];
 
   polpetta.services.${name} = {

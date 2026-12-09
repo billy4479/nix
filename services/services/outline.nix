@@ -14,7 +14,7 @@ let
   redisIp = "10.0.1.133";
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     outline-secret-key.key = "outline/secret-key";
     outline-utils-secret.key = "outline/utils-secret";
     outline-db-password.key = "outline/db-password";
@@ -22,7 +22,7 @@ in
     outline-oauth-client-secret.key = "outline/oauth-client-secret";
   };
 
-  sops.templates."outline-env".content = lib.mkIf (options ? nerdctl-containers) (
+  sops.templates."outline-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
     # sh
     ''
       SECRET_KEY=${config.sops.placeholder.outline-secret-key}
@@ -33,8 +33,8 @@ in
     ''
   );
 
-  sops.templates."outline-env".restartUnits = lib.mkIf (options ? nerdctl-containers) [
-    "nerdctl-${name}.service"
+  sops.templates."outline-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
+    "container-${name}.service"
   ];
 
   polpetta.services.${name} = {

@@ -11,13 +11,13 @@ let
   baseDir = "/mnt/SSD/apps/${name}";
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     ff-oauth-client-id.key = "ff/oauth-client-id";
     ff-oauth-client-secret.key = "ff/oauth-client-secret";
     ff-session-secret.key = "ff/session-secret";
   };
 
-  sops.templates."ff-env".content = lib.mkIf (options ? nerdctl-containers) (
+  sops.templates."ff-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
     # sh
     ''
       OIDC_ISSUER=https://idp.${domain}
@@ -27,8 +27,8 @@ in
     ''
   );
 
-  sops.templates."ff-env".restartUnits = lib.mkIf (options ? nerdctl-containers) [
-    "nerdctl-${name}.service"
+  sops.templates."ff-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
+    "container-${name}.service"
   ];
 
   polpetta.services.${name} = {

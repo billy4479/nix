@@ -26,12 +26,12 @@ let
   dataDir = "/mnt/HDD/apps/${name}";
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     opencloud-oidc-client-id.key = "opencloud/oidc-client-id";
     opencloud-idm-admin-password.key = "opencloud/idm-admin-password";
   };
 
-  sops.templates."opencloud-env".content = lib.mkIf (options ? nerdctl-containers) (
+  sops.templates."opencloud-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
     # sh
     ''
       OC_OIDC_CLIENT_ID=${config.sops.placeholder.opencloud-oidc-client-id}
@@ -39,8 +39,8 @@ in
     ''
   );
 
-  sops.templates."opencloud-env".restartUnits = lib.mkIf (options ? nerdctl-containers) [
-    "nerdctl-${name}.service"
+  sops.templates."opencloud-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
+    "container-${name}.service"
   ];
 
   polpetta.services.${name} = {

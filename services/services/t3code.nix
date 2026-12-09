@@ -168,13 +168,13 @@ let
   };
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     # Keep the existing agent identity without changing the encrypted secret.
     openchamber-ssh-key = {
       owner = "container-${toString uid}";
       group = "containers";
       mode = "0400";
-      restartUnits = [ "nerdctl-t3code.service" ];
+      restartUnits = [ "container-t3code.service" ];
     };
   };
 
@@ -187,16 +187,7 @@ in
         files
       ];
       entrypoint = [ entrypoint ];
-      privateNixStore = {
-        enable = true;
-        hostPath = "${baseDir}/nix-root";
-        seedPackages = [
-          runtime
-          files
-          extensions
-          entrypoint
-        ];
-      };
+      hostNixDaemon = true;
       cmd = [
         "serve"
         "--host"
@@ -223,13 +214,10 @@ in
         TMPDIR = "/tmp";
       };
       readOnlyRootfs = true;
-      extraOptions = [
-        "--pids-limit=2048"
-      ];
+      pidsLimit = 2048;
       memory = "8g";
       cpus = 4;
       tmpfs = [ ];
-      startTimeout = 1800;
       volumes = [
         {
           hostPath = "${baseDir}/home";
@@ -289,24 +277,6 @@ in
       nginx.extraConfig = ''
         client_max_body_size 256M;
       '';
-    };
-  };
-  systemd.services.t3code-nix-gc = lib.mkIf (options ? nerdctl-containers) {
-    description = "Prune stale T3 Code GC roots and collect build results";
-    after = [ "nerdctl-t3code.service" ];
-    serviceConfig = {
-      Type = "oneshot";
-      ExecCondition = "${pkgs.systemd}/bin/systemctl is-active --quiet nerdctl-t3code.service";
-      ExecStart = "${lib.getExe pkgs.nerdctl} exec t3code /bin/nh clean user --elevation-strategy none --keep 5 --keep-since 7d --keep-one --max 107374182400";
-      TimeoutStartSec = "30min";
-    };
-  };
-  systemd.timers.t3code-nix-gc = lib.mkIf (options ? nerdctl-containers) {
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = "daily";
-      RandomizedDelaySec = "30min";
-      Persistent = true;
     };
   };
 }

@@ -11,14 +11,14 @@ let
   baseDir = "/mnt/SSD/apps/${name}";
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     grafana-admin-password.key = "grafana/admin-password";
     grafana-secret-key.key = "grafana/secret-key";
     grafana-oauth-client-id.key = "grafana/oauth-client-id";
     grafana-oauth-client-secret.key = "grafana/oauth-client-secret";
   };
 
-  sops.templates."grafana-env".content = lib.mkIf (options ? nerdctl-containers) (
+  sops.templates."grafana-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
     # sh
     ''
       GF_SECURITY_ADMIN_PASSWORD=${config.sops.placeholder."grafana-admin-password"}
@@ -28,8 +28,8 @@ in
     ''
   );
 
-  sops.templates."grafana-env".restartUnits = lib.mkIf (options ? nerdctl-containers) [
-    "nerdctl-${name}.service"
+  sops.templates."grafana-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
+    "container-${name}.service"
   ];
 
   polpetta.services.${name} = {

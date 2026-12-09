@@ -11,16 +11,16 @@ let
   baseDir = "/mnt/SSD/apps/${name}";
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     tsidp-authkey.key = "tsidp/authkey";
   };
 
-  sops.templates."tsidp-env" = lib.mkIf (options ? nerdctl-containers) {
+  sops.templates."tsidp-env" = lib.mkIf ((options.polpetta or { }) ? containers) {
     content = # sh
       ''
         TS_AUTHKEY=${config.sops.placeholder.tsidp-authkey}
       '';
-    restartUnits = [ "nerdctl-${name}.service" ];
+    restartUnits = [ "container-${name}.service" ];
   };
 
   polpetta.services.${name} = {

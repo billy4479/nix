@@ -17,14 +17,14 @@ let
   };
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     headplane-cookie-secret.key = "headplane/cookie-secret";
     headplane-oauth-client-id.key = "headplane/oauth-client-id";
     headplane-oauth-client-secret.key = "headplane/oauth-client-secret";
     headplane-headscale-api-key.key = "headplane/headscale-api-key";
   };
 
-  sops.templates."headplane-env".content = lib.mkIf (options ? nerdctl-containers) (
+  sops.templates."headplane-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
     # sh
     ''
       HEADPLANE_SERVER__COOKIE_SECRET=${config.sops.placeholder.headplane-cookie-secret}
@@ -34,8 +34,8 @@ in
     ''
   );
 
-  sops.templates."headplane-env".restartUnits = lib.mkIf (options ? nerdctl-containers) [
-    "nerdctl-headplane.service"
+  sops.templates."headplane-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
+    "container-headplane.service"
   ];
 
   polpetta.services.headplane = {

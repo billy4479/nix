@@ -17,13 +17,13 @@ in
   # - mircrewrr/api-key
   # The stack envs are only the initial configuration: once the admin panel
   # has been used, config.json (in the data volume) takes precedence.
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     mircrewrr-username.key = "mircrewrr/username";
     mircrewrr-password.key = "mircrewrr/password";
     mircrewrr-api-key.key = "mircrewrr/api-key";
   };
 
-  sops.templates."mircrewrr-env".content = lib.mkIf (options ? nerdctl-containers) (
+  sops.templates."mircrewrr-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
     # sh
     ''
       MIRCREW_USERNAME=${config.sops.placeholder."mircrewrr-username"}
@@ -32,8 +32,8 @@ in
     ''
   );
 
-  sops.templates."mircrewrr-env".restartUnits = lib.mkIf (options ? nerdctl-containers) [
-    "nerdctl-${name}.service"
+  sops.templates."mircrewrr-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
+    "container-${name}.service"
   ];
 
   polpetta.services.${name} = {

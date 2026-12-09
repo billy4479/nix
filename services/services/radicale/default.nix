@@ -36,14 +36,14 @@ let
   '';
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     radicale-oauth-client-id.key = "radicale/oauth-client-id";
     radicale-oauth-client-secret.key = "radicale/oauth-client-secret";
     radicale-session-secret.key = "radicale/session-secret";
     radicale-credential-key.key = "radicale/credential-key";
   };
 
-  sops.templates."radicale-env" = lib.mkIf (options ? nerdctl-containers) {
+  sops.templates."radicale-env" = lib.mkIf ((options.polpetta or { }) ? containers) {
     content = # sh
       ''
         OIDC_CLIENT_ID=${config.sops.placeholder.radicale-oauth-client-id}
@@ -51,7 +51,7 @@ in
         SESSION_SECRET=${config.sops.placeholder.radicale-session-secret}
         CREDENTIAL_KEY=${config.sops.placeholder.radicale-credential-key}
       '';
-    restartUnits = [ "nerdctl-${name}.service" ];
+    restartUnits = [ "container-${name}.service" ];
   };
 
   polpetta.services.${name} = {

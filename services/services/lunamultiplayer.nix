@@ -36,7 +36,7 @@ let
       '';
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     lunamultiplayer-oauth-client-id.key = "lunamultiplayer/oauth-client-id";
     lunamultiplayer-oauth-client-secret.key = "lunamultiplayer/oauth-client-secret";
     lunamultiplayer-telegram-token.key = "lunamultiplayer/telegram-token";
@@ -44,7 +44,7 @@ in
     lunamultiplayer-telegram-chat-ids.key = "lunamultiplayer/telegram-chat-ids";
   };
 
-  sops.templates."lunamultiplayer-env".content = lib.mkIf (options ? nerdctl-containers) (
+  sops.templates."lunamultiplayer-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
     # sh
     ''
       OIDC_ISSUER=https://idp.${domain}
@@ -54,15 +54,15 @@ in
     ''
   );
 
-  sops.templates."lunamultiplayer-env".restartUnits = lib.mkIf (options ? nerdctl-containers) [
-    "nerdctl-${name}.service"
+  sops.templates."lunamultiplayer-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
+    "container-${name}.service"
   ];
 
-  sops.templates."lunamultiplayer-config" = lib.mkIf (options ? nerdctl-containers) {
-    owner = "container-${toString config.nerdctl-containers.${name}.uid}";
+  sops.templates."lunamultiplayer-config" = lib.mkIf ((options.polpetta or { }) ? containers) {
+    owner = "container-${toString config.polpetta.containers.${name}.uid}";
     group = "containers";
     mode = "0400";
-    restartUnits = [ "nerdctl-${name}.service" ];
+    restartUnits = [ "container-${name}.service" ];
     content =
       # toml
       ''

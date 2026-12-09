@@ -11,18 +11,18 @@ let
   host = "s.${domain}";
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     url-shortener-oauth-client-id.key = "url-shortener/oauth-client-id";
     url-shortener-oauth-client-secret.key = "url-shortener/oauth-client-secret";
   };
 
-  sops.templates."url-shortener-env" = lib.mkIf (options ? nerdctl-containers) {
+  sops.templates."url-shortener-env" = lib.mkIf ((options.polpetta or { }) ? containers) {
     content = # sh
       ''
         OIDC_CLIENT_ID=${config.sops.placeholder.url-shortener-oauth-client-id}
         OIDC_CLIENT_SECRET=${config.sops.placeholder.url-shortener-oauth-client-secret}
       '';
-    restartUnits = [ "nerdctl-${name}.service" ];
+    restartUnits = [ "container-${name}.service" ];
   };
 
   polpetta.services.${name} = {

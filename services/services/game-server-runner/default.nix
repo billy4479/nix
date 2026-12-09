@@ -34,7 +34,7 @@ in
   #   (login and notifications) off
   # - game-server-runner/restic-password: the restic backups read it from
   #   the inherited environment (same repo as the old mc-runner)
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     game-server-runner-oauth-client-id.key = "game-server-runner/oauth-client-id";
     game-server-runner-oauth-client-secret.key = "game-server-runner/oauth-client-secret";
     game-server-runner-telegram-token.key = "game-server-runner/telegram-token";
@@ -46,7 +46,7 @@ in
   # The app reads all four OIDC settings as a unit: the template renders
   # them together (ff-style) so a half-rendered secret file cannot turn
   # the admin login off or leave it half-wired (the app refuses to start).
-  sops.templates."game-server-runner-env".content = lib.mkIf (options ? nerdctl-containers) (
+  sops.templates."game-server-runner-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
     # sh
     ''
       OIDC_ISSUER=https://idp.${domain}
@@ -65,11 +65,11 @@ in
   # opens it) this file is bind-mounted into the container, so it must
   # be readable there: the rendered file gets the container uid's
   # ownership and group, like the openchamber container files.
-  sops.templates."game-server-runner-config" = lib.mkIf (options ? nerdctl-containers) {
-    owner = "container-${toString config.nerdctl-containers.${name}.uid}";
+  sops.templates."game-server-runner-config" = lib.mkIf ((options.polpetta or { }) ? containers) {
+    owner = "container-${toString config.polpetta.containers.${name}.uid}";
     group = "containers";
     mode = "0400";
-    restartUnits = [ "nerdctl-${name}.service" ];
+    restartUnits = [ "container-${name}.service" ];
     # toml
     content = ''
       db_path = "/game-server-runner/game-server-runner.db"
@@ -89,8 +89,8 @@ in
     '';
   };
 
-  sops.templates."game-server-runner-env".restartUnits = lib.mkIf (options ? nerdctl-containers) [
-    "nerdctl-${name}.service"
+  sops.templates."game-server-runner-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
+    "container-${name}.service"
   ];
 
   polpetta.services.${name} = {

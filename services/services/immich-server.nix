@@ -11,16 +11,16 @@ let
   baseHDDDir = "/mnt/HDD/apps/immich";
 in
 {
-  sops.secrets.immich-db-password = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets.immich-db-password = lib.mkIf ((options.polpetta or { }) ? containers) {
     key = "immich/db-password";
   };
 
-  sops.templates."immich-env" = lib.mkIf (options ? nerdctl-containers) {
+  sops.templates."immich-env" = lib.mkIf ((options.polpetta or { }) ? containers) {
     content = # sh
       ''
         DB_PASSWORD=${config.sops.placeholder.immich-db-password}
       '';
-    restartUnits = [ "nerdctl-${name}.service" ];
+    restartUnits = [ "container-${name}.service" ];
   };
 
   polpetta.services.${name} = {

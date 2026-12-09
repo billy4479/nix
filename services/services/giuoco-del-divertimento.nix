@@ -11,13 +11,13 @@ let
   baseDir = "/mnt/SSD/apps/${name}";
 in
 {
-  sops.secrets = lib.mkIf (options ? nerdctl-containers) {
+  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     giuoco-oauth-client-id.key = "giuoco/oauth-client-id";
     giuoco-oauth-client-secret.key = "giuoco/oauth-client-secret";
     giuoco-session-secret.key = "giuoco/session-secret";
   };
 
-  sops.templates."giuoco-env".content = lib.mkIf (options ? nerdctl-containers) (
+  sops.templates."giuoco-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
     # sh
     ''
       OIDC_ISSUER=https://idp.${domain}
@@ -27,8 +27,8 @@ in
     ''
   );
 
-  sops.templates."giuoco-env".restartUnits = lib.mkIf (options ? nerdctl-containers) [
-    "nerdctl-${name}.service"
+  sops.templates."giuoco-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
+    "container-${name}.service"
   ];
 
   polpetta.services.${name} = {
