@@ -44,7 +44,12 @@ in
 
   security.polkit.enable = true;
 
-  environment.systemPackages = [ pkgs.android-tools ];
+  # Include keepassxc in systemPackages so polkitd sees its Quick Unlock policy
+  # (share/polkit-1/actions/org.keepassxc.KeePassXC.policy).
+  environment.systemPackages = [
+    pkgs.android-tools
+    pkgs.keepassxc
+  ];
 
   programs = {
     # https://discourse.nixos.org/t/error-gdbus-error-org-freedesktop-dbus-error-serviceunknown-the-name-ca-desrt-dconf-was-not-provided-by-any-service-files/29111/2

@@ -32,6 +32,7 @@ in
         time_format = "{:%H:%M}";
         date_format = "%A, %x";
         telemetry_enabled = false;
+        polkit_agent = true;
         settings_show_advanced = true;
         clipboard_enabled = true;
         clipboard_history_max_entries = 100;
