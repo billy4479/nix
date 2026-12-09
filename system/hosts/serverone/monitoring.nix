@@ -351,8 +351,11 @@ let
             };
           }
           {
+            # Use the verified chain expiry rather than probe_ssl_earliest_cert_expiry:
+            # derper appends a short-lived self-signed derpkey* meta-certificate to the
+            # wire chain at startup and never rotates it, which trips the raw metric.
             alert = "CertificateExpiringSoon";
-            expr = "probe_ssl_earliest_cert_expiry - time() < 14 * 24 * 3600";
+            expr = "probe_ssl_last_chain_expiry_timestamp_seconds - time() < 14 * 24 * 3600";
             for = "1h";
             labels.severity = "warning";
             annotations = {

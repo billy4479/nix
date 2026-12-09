@@ -378,6 +378,57 @@ let
           }
         ];
       }
+      {
+        # derper appends an unverified short-lived derpkey* meta-certificate to
+        # PeerCertificates; only the verified chain expiry should trigger alerts.
+        interval = "1m";
+        input_series = [
+          {
+            series = ''probe_ssl_earliest_cert_expiry{job="blackbox-edge",service="public-derp",instance="https://87.106.25.93/derp/probe"}'';
+            values = "864000x70";
+          }
+          {
+            series = ''probe_ssl_last_chain_expiry_timestamp_seconds{job="blackbox-edge",service="public-derp",instance="https://87.106.25.93/derp/probe"}'';
+            values = "4752000x70";
+          }
+        ];
+        alert_rule_test = [
+          {
+            eval_time = "65m";
+            alertname = "CertificateExpiringSoon";
+            exp_alerts = [ ];
+          }
+        ];
+      }
+      {
+        interval = "1m";
+        input_series = [
+          {
+            series = ''probe_ssl_last_chain_expiry_timestamp_seconds{job="blackbox-edge",service="public-derp",instance="https://87.106.25.93/derp/probe"}'';
+            values = "864000x70";
+          }
+        ];
+        alert_rule_test = [
+          {
+            eval_time = "65m";
+            alertname = "CertificateExpiringSoon";
+            exp_alerts = [
+              {
+                exp_labels = {
+                  job = "blackbox-edge";
+                  service = "public-derp";
+                  instance = "https://87.106.25.93/derp/probe";
+                  severity = "warning";
+                };
+                exp_annotations = {
+                  summary = "Certificate for https://87.106.25.93/derp/probe expires in less than 14 days";
+                  description = "The certificate served by https://87.106.25.93/derp/probe expires in 9d 22h 55m 0s.";
+                };
+              }
+            ];
+          }
+        ];
+      }
     ];
   };
 in
