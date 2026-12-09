@@ -65,6 +65,11 @@ in
         readOnly = true;
       }
       {
+        hostPath = "${nginxConfig}/retired-internal.html";
+        containerPath = "/srv/retired-internal/retired-internal.html";
+        readOnly = true;
+      }
+      {
         hostPath = "${config.polpetta.generated.nginxVhostsFile}";
         containerPath = "/etc/nginx/vhosts.conf";
         readOnly = true;

@@ -104,7 +104,8 @@ pkgs.runCommand "server-security-policy-test"
       named-checkzone -D "internal.${domain}" "${bindConfig}/$view-internal.zone" > "$view-internal.canonical"
       grep -E '^internal\.${domain}\.\s+60\s+IN\s+A\s+' "$view-internal.canonical" >/dev/null
       grep -E '^ns\.internal\.${domain}\.\s+60\s+IN\s+A\s+' "$view-internal.canonical" >/dev/null
-      if grep -E '^(\*|[^[:space:]]+\.)internal\.${domain}\.' "$view-internal.canonical" | grep -vE '^ns\.internal\.${domain}\.'; then
+      grep -E '^\*\.internal\.${domain}\.\s+60\s+IN\s+A\s+' "$view-internal.canonical" >/dev/null
+      if grep -E '^[^[:space:]]+\.internal\.${domain}\.' "$view-internal.canonical" | grep -vE '^(\*|ns)\.internal\.${domain}\.'; then
         echo "unexpected child record in $view-internal.zone" >&2
         exit 1
       fi

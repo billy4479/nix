@@ -1,6 +1,6 @@
 $TTL 60
 @       IN SOA    ns.internal.@domain@. billy. (
-                        2026120901 ; serial (YYYYMMDDnn) — bump on changes
+                        2026120902 ; serial (YYYYMMDDnn) — bump on changes
                         1h         ; refresh
                         15m        ; retry
                         1w         ; expire
@@ -11,3 +11,5 @@ $TTL 60
 ns        IN A    192.168.2.21
 
 @         IN A    192.168.2.21
+; Points to nginx solely for the retired *.internal.@domain@ notice page.
+*         IN A    192.168.2.21

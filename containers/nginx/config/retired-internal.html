@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Domain retired</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 1.5rem;
+        font-family: system-ui, -apple-system, sans-serif;
+        line-height: 1.5;
+      }
+      main {
+        max-width: 34rem;
+        padding: 1.75rem 2rem;
+        border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+        border-radius: 0.75rem;
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: 1.4rem;
+      }
+      p {
+        margin: 0 0 0.75rem;
+      }
+      p:last-child {
+        margin-bottom: 0;
+      }
+      code {
+        padding: 0.1rem 0.35rem;
+        border-radius: 0.25rem;
+        background: color-mix(in srgb, currentColor 10%, transparent);
+        font-size: 0.95em;
+      }
+      a {
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>This domain has been retired</h1>
+      <p>
+        <code>*.internal.@domain@</code> has stopped working and is no longer
+        served.
+      </p>
+      <p id="target">
+        Please move to the new domain without <code>.internal</code>:
+        <code>https://&lt;service&gt;.@domain@</code>.
+      </p>
+      <p>Update your bookmarks and clients; this page does not redirect.</p>
+    </main>
+    <script>
+      (() => {
+        const domain = "@domain@";
+        const suffix = `.internal.${domain}`;
+        const host = window.location.hostname.toLowerCase();
+        if (!host.endsWith(suffix)) return;
+        const label = host.slice(0, -suffix.length);
+        if (!/^[a-z0-9-]+$/.test(label)) return;
+        const nextUrl = `https://${label}.${domain}${window.location.pathname}${window.location.search}${window.location.hash}`;
+        const target = document.getElementById("target");
+        target.textContent = "Please move to the new domain: ";
+        const link = document.createElement("a");
+        link.href = nextUrl;
+        link.textContent = nextUrl;
+        target.appendChild(link);
+        target.appendChild(document.createTextNode("."));
+      })();
+    </script>
+  </body>
+</html>
