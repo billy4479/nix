@@ -57,8 +57,7 @@ in
       # config-owned, so a deploy re-points the bot with no manual
       # setwebhook.sh step. Failures are non-fatal but loud: the
       # registration lives on telegram's side and the next restart
-      # retries. Container `environment` is invisible here (it is passed
-      # to nerdctl run, not to the unit), hence the interpolated URL.
+      # retries.
       extraPreStart =
         let
           envFile = config.sops.templates."quote-bot-env".path;
@@ -70,7 +69,8 @@ in
           # printf is a bash builtin, so the secrets never land in the
           # process list; curl reads the body from a private file.
           umask 077
-          body="$STATE_DIRECTORY/setwebhook-body"
+          body=$(${lib.getExe' pkgs.coreutils "mktemp"})
+          trap 'rm -f "$body"' EXIT
           printf 'url=${webhookUrl}/api/webhook&secret_token=%s' \
             "$TELEGRAM_WEBHOOK_SECRET" >"$body"
           response=$(
