@@ -61,6 +61,19 @@ rec {
   # Named to avoid colliding with GNU coreutils' `fmt` inside nix devShells.
   nvim-fmt = pkgs.callPackage ../user/modules/applications/editor/nvim/fmt/package.nix { };
 
+  # Guarded GXFP5120 SPI/TLS/capture diagnostic bundle for portatilo.
+  fingerprint-probe =
+    let
+      portatilo = hosts.nixosConfigurations.portatilo;
+      kernel = portatilo.config.boot.kernelPackages.kernel;
+    in
+    portatilo.pkgs.callPackage ../scripts/fingerprint {
+      kernel = {
+        inherit (kernel) modDirVersion;
+        outPath = builtins.unsafeDiscardStringContext kernel.outPath;
+      };
+    };
+
   # Generated inventory of serverone containers (IDs, IPs, exposure, resource overrides).
   container-map =
     let
