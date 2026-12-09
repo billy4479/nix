@@ -27,7 +27,8 @@ in
       GXFP5120_PSK = "/var/lib/fingerprint-gxfp5120.psk";
       GXFP5120_GPIOCHIP = "/dev/gpiochip0";
       GXFP5120_GPIO_LINE = "279";
-      G_MESSAGES_DEBUG = "libfprint-gxfp5120";
+      GXFP5120_LIVEFDT = "0";
+      G_MESSAGES_DEBUG = "libfprint libfprint-gxfp5120";
     };
     serviceConfig = {
       DeviceAllow = [ "/dev/gpiochip0 rw" ];
