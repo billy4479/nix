@@ -10,6 +10,11 @@ in
     package = fprintd;
   };
 
+  # noctalia-pam-helper authenticates passwords via the "login" PAM service with
+  # a 30 s timeout; pam_fprintd blocks it waiting for a finger and times out.
+  # Noctalia handles lockscreen fingerprint auth natively over D-Bus instead.
+  security.pam.services.login.fprintAuth = false;
+
   # Bind spidev exclusively to the Goodix GXFP5120 sensor on spi1 (never spi0.0).
   # Upstream libfprint generates ENV{MODALIAS}=="acpi:GXFP5120:" without a
   # wildcard, which misses portatilo's "acpi:GXFP5120:GXFP5120:" modalias.

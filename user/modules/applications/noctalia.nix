@@ -329,7 +329,7 @@ in
       lockscreen = {
         enabled = true;
         lock_before_suspend = true;
-        fingerprint = false;
+        fingerprint = extraConfig.hostname == "portatilo";
         transition = [ ];
         blur_intensity = 0.0;
         tint_intensity = 0.0;
