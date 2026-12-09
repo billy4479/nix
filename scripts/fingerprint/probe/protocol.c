@@ -26,14 +26,8 @@ static void accept(struct readback_parser *p, uint8_t command,
   case QUERY_STATE:
     expected = 0xae;
     break;
-  case QUERY_UPLOAD:
-    expected = 0xe0;
-    break;
   case QUERY_TLS_START:
     expected = 0xd0;
-    break;
-  case QUERY_FINGER_MODE:
-    expected = 0x36;
     break;
   case QUERY_CONFIGURATION:
     expected = 0x90;
@@ -56,21 +50,12 @@ static void accept(struct readback_parser *p, uint8_t command,
   if (p->query == QUERY_TLS_START || p->done || command != expected)
     return;
   /* The mailbox may contain an older reply. Require a matching ACK first
-   * for version, upload completion, and provisioning hash checks.
+   * for version, chip ID, OTP, and configuration checks.
    */
   if ((p->query == QUERY_CHIP_ID || p->query == QUERY_OTP || expected == 0xa8 ||
-       expected == 0xe0 || p->require_ack) &&
+       p->require_ack) &&
       !p->ack) {
     p->foreign++;
-    return;
-  }
-  if (expected == 0xe0) {
-    if (size < 1) {
-      p->done = p->malformed = true;
-      return;
-    }
-    p->status = payload[0];
-    p->done = true;
     return;
   }
   if (expected == 0xe4) {

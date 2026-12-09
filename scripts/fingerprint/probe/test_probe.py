@@ -26,8 +26,8 @@ cases = {
     "io_error": (1, [0, 2]),
 }
 cases["hash_diagnostic"] = (0, [0, 2])
-cases["hello"] = (0, [0, 5])
-cases["hello_wrong_suite"] = (2, [0, 5])
+cases["hello"] = (0, [0, 4])
+cases["hello_wrong_suite"] = (2, [0, 4])
 for scenario, (code, queries) in cases.items():
     diagnostic = scenario == "hash_diagnostic"
     hello = scenario.startswith("hello")

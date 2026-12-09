@@ -309,27 +309,24 @@ static int report_tls_state(struct link *io) {
   return 0;
 }
 
-/* The first eight bytes are image metadata. The reference packs four
- * 12-bit samples into each six-byte group. Report only global statistics. */
+/* The first eight bytes are image metadata. Unpack the 12-bit samples via
+ * the shared unpacker and report only global statistics. */
 static void report_plain_image(const uint8_t bytes[IMAGE_BODY]) {
+  uint16_t pixels[PIXEL_COUNT];
+  unpack_pixels(bytes + IMAGE_PIXEL_OFFSET, pixels);
   unsigned int low = 4095, high = 0;
   uint64_t sum = 0, squares = 0;
-  for (size_t i = 8; i < IMAGE_PLAINTEXT; i += 6) {
-    const uint8_t *b = bytes + i;
-    unsigned int pixels[] = {
-        (b[0] & 15u) << 8 | b[1], (unsigned int)b[3] << 4 | b[0] >> 4,
-        (b[5] & 15u) << 8 | b[2], (unsigned int)b[4] << 4 | b[5] >> 4};
-    for (size_t j = 0; j < 4; j++) {
-      unsigned int p = pixels[j];
-      if (p < low)
-        low = p;
-      if (p > high)
-        high = p;
-      sum += p;
-      squares += p * p;
-    }
+  for (size_t i = 0; i < PIXEL_COUNT; i++) {
+    unsigned int p = pixels[i];
+    if (p < low)
+      low = p;
+    if (p > high)
+      high = p;
+    sum += p;
+    squares += (uint64_t)p * p;
   }
-  const uint64_t n = 5120;
+  mbedtls_platform_zeroize(pixels, sizeof(pixels));
+  const uint64_t n = PIXEL_COUNT;
   printf("capture_pixel_summary=min:%u,max:%u,mean:%llu,variance:%llu\n", low,
          high, (unsigned long long)(sum / n),
          (unsigned long long)((n * squares - sum * sum) / (n * n)));

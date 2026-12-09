@@ -21,15 +21,8 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
     assert(q->speed_hz == SENSOR_SPEED && q->bits_per_word == 8 &&
            !q->cs_change);
     const uint8_t *tx = (const uint8_t *)(uintptr_t)q->tx_buf;
-    if (q->len == 64) {
-      assert(!memcmp(tx, (uint8_t[]){0xbb, 0xf1, 0, 0}, 4));
-      for (size_t i = 4; i < 64; i++)
-        assert(tx[i] == 0);
-      memset((void *)(uintptr_t)q->rx_buf, 0x19, 64);
-    } else {
-      assert(q->len <= sizeof(sent) && !q->rx_buf);
-      memcpy(sent, tx, q->len);
-    }
+    assert(q->len <= sizeof(sent) && !q->rx_buf);
+    memcpy(sent, tx, q->len);
     return short_io ? 0 : (int)q->len;
   }
   assert(op == SPI_IOC_MESSAGE(2));
@@ -55,9 +48,8 @@ int main(void) {
   uint8_t status[4], data[256];
   assert(sensor_read_mailbox(77, status, data) == 0);
   assert(status[3] == 0x22 && data[255] == 0x33);
-  assert(sensor_read_small(77, data) == 0 && data[63] == 0x19);
   short_io = 1;
   assert(sensor_read_mailbox(77, status, data) == -1);
-  puts("SPI transport tests passed: allowlist, full/small reads, CS continuity "
+  puts("SPI transport tests passed: allowlist, mailbox reads, CS continuity "
        "and short I/O rejection (all mocked).");
 }

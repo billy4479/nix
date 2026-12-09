@@ -100,18 +100,6 @@ int sensor_send(int fd, enum sensor_query query, uint16_t counter,
   return exchange(fd, &request, 1, length);
 }
 
-int sensor_read_small(int fd, uint8_t response[64]) {
-  const uint8_t command[64] = {0xbb, 0xf1, 0, 0};
-  struct spi_ioc_transfer request = {
-      .tx_buf = (uintptr_t)command,
-      .rx_buf = (uintptr_t)response,
-      .len = 64,
-      .speed_hz = SENSOR_SPEED,
-      .bits_per_word = 8,
-  };
-  return exchange(fd, &request, 1, 64);
-}
-
 int sensor_read_mailbox(int fd, uint8_t status[4], uint8_t response[256]) {
   const uint8_t command[4] = {0xbb, 0xf1, 0, 0};
   const uint8_t zeros[256] = {0};
