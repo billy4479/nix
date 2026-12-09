@@ -184,14 +184,12 @@ let
             "IMAGE_ROOT\t${imageRoots.${name}}"
           ]
           ++ (
-            if cfg.hostNixDaemon then
-              [ "HOST_NIX_DAEMON\t1" ]
-            else
-              [ "CLOSURE_FILE\t${closure}/store-paths" ]
+            if cfg.hostNixDaemon then [ "HOST_NIX_DAEMON\t1" ] else [ "CLOSURE_FILE\t${closure}/store-paths" ]
           )
           ++ [
             "READ_ONLY_ROOTFS\t${if cfg.readOnlyRootfs then "1" else "0"}"
             "WORKDIR\t${if cfg.workingDirectory != null then cfg.workingDirectory else "/"}"
+            "PATH\t${cfg.environment.PATH or "/bin:/usr/bin"}"
             "NO_NEW_PRIVILEGES\t${if cfg.noNewPrivileges then "1" else "0"}"
             "SHM_SIZE\t${cfg.shmSize}"
           ]
@@ -213,13 +211,12 @@ let
 
       sysctlLines = lib.concatStringsSep "\n" (
         lib.mapAttrsToList (
-          k: v: "${ipBin} netns exec ${lib.escapeShellArg name} ${sysctlBin} -qw ${lib.escapeShellArg "${k}=${toString v}"}"
+          k: v:
+          "${ipBin} netns exec ${lib.escapeShellArg name} ${sysctlBin} -qw ${lib.escapeShellArg "${k}=${toString v}"}"
         ) cfg.netSysctls
       );
 
-      bind9Dns = lib.optionalString (
-        containers ? bind9
-      ) "10.0.1.${toString containers.bind9.id}";
+      bind9Dns = lib.optionalString (containers ? bind9) "10.0.1.${toString containers.bind9.id}";
       inferredDependencies =
         lib.optional (name != "bind9" && bind9Dns != "" && cfg.dns == bind9Dns) "bind9"
         ++ lib.optional (name != "nginx" && cfg.useNginx && containers ? nginx) "nginx";
@@ -297,10 +294,7 @@ let
         wantedBy = [ "all-containers.target" ];
 
         environment =
-          {
-            PATH = "/bin:/usr/bin";
-          }
-          // cfg.environment
+          (builtins.removeAttrs cfg.environment [ "PATH" ])
           // {
             TZ = config.time.timeZone;
           }

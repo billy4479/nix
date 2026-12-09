@@ -28,6 +28,7 @@ pub struct ContainerConfig {
     pub nix_store: NixStoreMode,
     pub read_only_rootfs: bool,
     pub working_directory: PathBuf,
+    pub path_env: String,
     pub uid: Option<u32>,
     pub gid: Option<u32>,
     pub no_new_privileges: bool,
@@ -47,6 +48,7 @@ impl ContainerConfig {
         let mut nix_store: Option<NixStoreMode> = None;
         let mut read_only_rootfs = false;
         let mut working_directory = PathBuf::from("/");
+        let mut path_env = String::from("/bin:/usr/bin");
         let mut uid: Option<u32> = None;
         let mut gid: Option<u32> = None;
         let mut no_new_privileges = true;
@@ -76,6 +78,7 @@ impl ContainerConfig {
                 }
                 "READ_ONLY_ROOTFS" => read_only_rootfs = parse_bool(value, lineno)?,
                 "WORKDIR" => working_directory = PathBuf::from(value),
+                "PATH" => path_env = value.to_owned(),
                 "UID" => {
                     uid = Some(
                         value
@@ -148,6 +151,7 @@ impl ContainerConfig {
             nix_store,
             read_only_rootfs,
             working_directory,
+            path_env,
             uid,
             gid,
             no_new_privileges,

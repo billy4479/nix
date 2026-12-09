@@ -55,7 +55,10 @@ fn main() -> ExitCode {
         return ExitCode::from(1);
     }
 
-    let err = Command::new(&cfg.command[0]).args(&cfg.command[1..]).exec();
+    let err = Command::new(&cfg.command[0])
+        .env("PATH", &cfg.path_env)
+        .args(&cfg.command[1..])
+        .exec();
     eprintln!(
         "container-run({}): exec({:?}) failed: {err}",
         cfg.name, cfg.command[0]
