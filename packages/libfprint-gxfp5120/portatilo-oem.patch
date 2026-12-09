@@ -1,6 +1,6 @@
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp5120/gxfp5120-proto.c
---- a/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:44:36.171288415 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:44:55.523357666 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:52:23.438854440 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:52:39.357905291 +0000
 @@ -7,6 +7,7 @@
  #include "goodix_sift.h"
  
@@ -100,7 +100,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      uint8_t acc[8192];
      size_t accn = 0;
  
-@@ -152,6 +172,30 @@
+@@ -152,6 +172,40 @@
      return 0;
  }
  
@@ -114,16 +114,26 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
 +}
 +
 +static gboolean
-+send_frame_with_ack (GxDev *d, const uint8_t *f, size_t fl, uint8_t cmd, int drain)
++send_frame_with_ack (GxDev *d, const uint8_t *f, size_t fl, uint8_t cmd, int timeout_ms)
 +{
++    uint8_t acc[512];
++    size_t accn = 0;
++
 +    for (int attempt = 0; attempt < 3; attempt++) {
 +        g_usleep (20000);
 +        d->ack_cmd = 0;
 +        d->ack_ok = FALSE;
-+        if (send_frame (d, f, fl, drain) < 0)
++        if (gx_ec_write_milan (&d->ec, f, fl) < 0)
 +            return FALSE;
-+        if (d->ack_ok && d->ack_cmd == (cmd & 0xfe))
-+            return TRUE;
++        double t0 = gx_now_s ();
++        g_usleep (5000);
++        while ((gx_now_s () - t0) * 1000.0 < (double) timeout_ms) {
++            if (drain_read (d, acc, &accn, sizeof (acc)) < 0)
++                return FALSE;
++            if (d->ack_ok && d->ack_cmd == (cmd & 0xfe))
++                return TRUE;
++            g_usleep (10000);
++        }
 +    }
 +    return FALSE;
 +}
@@ -131,7 +141,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
  static void
  set_exit (GxDev *d, const char *hex)
  {
-@@ -210,14 +254,21 @@
+@@ -210,14 +264,21 @@
  {
      const char *env = g_getenv ("GXFP5120_CONFIG");
  
@@ -157,7 +167,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      return FALSE;
  }
  
-@@ -226,43 +277,76 @@
+@@ -226,43 +287,89 @@
  static gboolean
  mount_cold (GxDev *d, GError **error)
  {
@@ -201,8 +211,21 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
 +
 +    d->otp_ok = FALSE;
 +    for (int attempt = 0; attempt < 3 && !d->otp_ok; attempt++) {
++        uint8_t otp_cmd[16];
++        uint8_t acc[512];
++        size_t accn = 0;
++        size_t otp_len = hex2bin ("a00600a6a60300000001", otp_cmd, sizeof (otp_cmd));
++        double t0;
++
 +        g_usleep (20000);
-+        send_cmd (d, "a00600a6a60300000001", 24);
++        gx_ec_write_milan (&d->ec, otp_cmd, otp_len);
++        t0 = gx_now_s ();
++        g_usleep (5000);
++        while (!d->otp_ok && (gx_now_s () - t0) < 0.5) {
++            if (drain_read (d, acc, &accn, sizeof (acc)) < 0)
++                break;
++            g_usleep (10000);
++        }
 +    }
 +
 +    if (d->otp_ok) {
@@ -211,7 +234,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
 +            if (!gx_calib_patch_cfg90 (d->otp, d->cfg90))
 +                g_warning ("gxfp5120: OTP CRC/redundancy check failed; using base 0x90 config");
 +            else
-+                g_debug ("mount: patched 0x90 config and 0x98 DACs from sensor OTP");
++                g_message ("gxfp5120: applied per-die OTP calibration to 0x98 DACs and 0x90 config");
 +        }
 +        OPENSSL_cleanse (d->otp, sizeof (d->otp));
 +    } else {
@@ -228,14 +251,14 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
 +    send_cmd (d, "a00600a6700300140023", 12);
 +
 +    if (have_dac) {
-+        if (!send_frame_with_ack (d, dac_frame, sizeof (dac_frame), 0x98, 16))
++        if (!send_frame_with_ack (d, dac_frame, sizeof (dac_frame), 0x98, 250))
 +            g_warning ("gxfp5120: no ACK for calibrated 0x98 SetDac");
 +    } else {
 +        g_usleep (20000);
 +        send_cmd (d, "a00c00ac980900780bb900b800b7005e", 16);
 +    }
 +
-+    if (!send_frame_with_ack (d, d->cfg90, d->cfg90_len, 0x90, 24))
++    if (!send_frame_with_ack (d, d->cfg90, d->cfg90_len, 0x90, 250))
 +        g_warning ("gxfp5120: no ACK for 0x90 configuration");
 +
      send_cmd (d, "a00600a6d103000000d6", 12);  /* D1 */
@@ -262,7 +285,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
          g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
                       "ClientHello not captured");
          return FALSE;
-@@ -271,7 +355,7 @@
+@@ -271,7 +378,7 @@
  
      fl = gx_tls_build_sh (&d->tls, fr);
      gx_ec_write_milan (&d->ec, fr, fl);
@@ -271,7 +294,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      fl = gx_tls_build_shd (fr);
      gx_ec_write_milan (&d->ec, fr, fl);
      g_usleep (4000);
-@@ -280,9 +364,9 @@
+@@ -280,9 +387,9 @@
       * Finished record (b0550005) is seen, exactly like cc-cap. A cold
       * sensor after power-on can take several seconds for this. */
      set_exit (d, "b0550005");
@@ -283,7 +306,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
          g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
                       "client key exchange not captured");
          return FALSE;
-@@ -293,37 +377,30 @@
+@@ -293,37 +400,30 @@
      g_usleep (100000);
      fl = gx_tls_build_ccs (fr);
      gx_ec_write_milan (&d->ec, fr, fl);
@@ -333,7 +356,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      if (d->ae_tls != 1) {
          g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
                       "sensor did not mount (tls=0)");
-@@ -826,8 +903,11 @@
+@@ -826,8 +926,11 @@
          d->spi_path = g_strdup (env);
      else if (spidev_override && *spidev_override)
          d->spi_path = g_strdup (spidev_override);
@@ -347,7 +370,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      env = g_getenv ("GXFP5120_GPIOCHIP");
      d->gpio_path = g_strdup (env && *env ? env : "/dev/gpiochip0");
      env = g_getenv ("GXFP5120_GPIO_LINE");
-@@ -845,13 +925,19 @@
+@@ -845,13 +948,19 @@
          return FALSE;
      d->ec_open = TRUE;
  
@@ -371,8 +394,8 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      /* Windows takes a session-start (no finger) capture before any press;
       * best-effort here - a failure must not block device open */
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.c b/libfprint/drivers/gxfp5120/gxfp5120.c
---- a/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:44:36.171288415 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:44:36.176288433 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:52:23.438854440 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:52:23.442854452 +0000
 @@ -597,9 +597,9 @@
    else if (udev_spi && *udev_spi)
      spi = udev_spi;
@@ -386,8 +409,8 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.c b/libfprint/drivers/gxfp5120/g
        self->spidev_path = g_strdup (spi);
        fpi_device_probe_complete (dev, "gxfp5120-spi", NULL, NULL);
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.h b/libfprint/drivers/gxfp5120/gxfp5120.h
---- a/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:44:36.171288415 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:44:55.336356996 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:52:23.437854436 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:52:23.442854452 +0000
 @@ -34,6 +34,17 @@
  #define GX_NOFINGER_MIN 1200.0
  #define GX_ENROLL_MIN_MATCH 10 /* logging bar for stage-vs-prior-view scores (not enforced) */
