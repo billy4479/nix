@@ -195,13 +195,14 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     }
     uint8_t packet[CONFIG_PACKET_SIZE];
     uint8_t dac_packet[DAC_PACKET_SIZE];
-    /* Reserve counters: D5 (+0), 97 (+1), A2 (+2), 70 (+3), 98 (+4), 90 (+5).
-     */
-    if (!sensor_dac_packet(reply.data, counter + 4, dac_packet) ||
-        !sensor_configuration(reply.data, counter + 5, packet)) {
+    /* Reserve counters on demand for D5, 97, A2, 70, 98 (<=3), 90 (<=3). */
+    if (!sensor_dac_packet(reply.data, 0, dac_packet) ||
+        !sensor_configuration(reply.data, 0, packet)) {
       puts("result=otp_calibration_integrity_failed");
       return 2;
     }
+    uint8_t otp[OTP_SIZE];
+    memcpy(otp, reply.data, OTP_SIZE);
     /* Read calibration while the reader is still in the state used by
      * the standalone register probe, then end any previous session. */
     if (sensor_send(fd, QUERY_TLS_END, counter++, 0) != 0) {
@@ -225,23 +226,32 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
       puts("result=idle_transfer_failed");
       return 1;
     }
-    sensor_pause(20);
-    counter++; /* reserved for dac_packet */
-    if (sensor_write_fragment(fd, dac_packet, sizeof(dac_packet)) != 0) {
-      puts("result=dac_transfer_failed");
-      return 1;
+    for (unsigned int attempt = 0; attempt < 3; attempt++) {
+      sensor_pause(20);
+      sensor_dac_packet(otp, counter++, dac_packet);
+      if (sensor_write_fragment(fd, dac_packet, sizeof(dac_packet)) != 0) {
+        puts("result=dac_transfer_failed");
+        return 1;
+      }
+      result = collect_reply(fd, NULL, QUERY_DAC, &reply);
+      if (result == 0 || reply.ack)
+        break;
     }
-    result = collect_reply(fd, NULL, QUERY_DAC, &reply);
     printf("dac_ack=%s\ndac_reply_length=%zu\n", reply.ack ? "yes" : "no",
            reply.length);
     if (reply.length)
       printf("dac_status=%u\n", reply.data[0]);
-    counter++; /* reserved for packet */
-    if (sensor_write_fragment(fd, packet, sizeof(packet)) != 0) {
-      puts("result=configuration_transfer_failed");
-      return 1;
+    for (unsigned int attempt = 0; attempt < 3; attempt++) {
+      sensor_pause(20);
+      sensor_configuration(otp, counter++, packet);
+      if (sensor_write_fragment(fd, packet, sizeof(packet)) != 0) {
+        puts("result=configuration_transfer_failed");
+        return 1;
+      }
+      result = collect_reply(fd, NULL, QUERY_CONFIGURATION, &reply);
+      if (result == 0 || reply.ack)
+        break;
     }
-    result = collect_reply(fd, NULL, QUERY_CONFIGURATION, &reply);
     printf("configuration_ack=%s\nconfiguration_reply_length=%zu\n",
            reply.ack ? "yes" : "no", reply.length);
     if (reply.length)
