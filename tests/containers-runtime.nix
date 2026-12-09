@@ -56,6 +56,7 @@ pkgs.testers.runNixOSTest {
         "nix-command"
         "flakes"
       ];
+      environment.etc."nix/nix.custom.conf".text = "warn-dirty = false\n";
 
       polpetta.containers = {
         nginx = {
@@ -206,9 +207,10 @@ pkgs.testers.runNixOSTest {
     hello_path = machine.succeed("readlink -f $(command -v hello)").strip()
     machine.fail(f"exec-in-container app test -e {hello_path}")
 
-    # 6. hostNixDaemon container can talk to host nix-daemon as untrusted user
-    #    and preserves sibling files in materialized buildEnv symlink dirs
+    # 6. hostNixDaemon container can talk to host nix-daemon as untrusted user,
+    #    sees host nix.custom.conf, and preserves sibling files in materialized buildEnv dirs
     machine.succeed("exec-in-container dev /bin/nix store ping --store daemon")
+    assert machine.succeed("exec-in-container dev cat /etc/nix/nix.custom.conf").strip() == "warn-dirty = false"
     assert machine.succeed("exec-in-container dev cat /etc/nix/sibling.txt").strip() == "keep-me"
   '';
 }

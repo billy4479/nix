@@ -144,7 +144,11 @@ fn setup_nix_store(new_root: &Path, mode: &NixStoreMode) -> io::Result<()> {
                     false,
                 )?;
             }
-            for etc_nix_file in ["/etc/nix/nix.conf", "/etc/nix/registry.json"] {
+            for etc_nix_file in [
+                "/etc/nix/nix.conf",
+                "/etc/nix/nix.custom.conf",
+                "/etc/nix/registry.json",
+            ] {
                 let p = Path::new(etc_nix_file);
                 if p.exists() {
                     let target = materialize_target(new_root, p)?;
