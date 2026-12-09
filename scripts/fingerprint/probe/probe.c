@@ -140,6 +140,13 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
   puts("firmware=GF_ITE_EC_20066");
   if (identify || calibration || configured) {
     result = query(fd, NULL, QUERY_CHIP_ID, counter++, &reply);
+    if ((result != 0 || reply.length != 4) && configured) {
+      /* Recover if a previous run left the MCU in SetDriverState(0). */
+      if (sensor_send(fd, QUERY_DRIVER_STATE_ON, counter++, 0) == 0) {
+        sensor_pause(50);
+        result = query(fd, NULL, QUERY_CHIP_ID, counter++, &reply);
+      }
+    }
     if (result != 0 || reply.length != 4) {
       puts("result=chip_id_unavailable");
       return result == 0 ? 2 : result;

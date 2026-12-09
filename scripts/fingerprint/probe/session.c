@@ -592,12 +592,8 @@ int gxfp_session(int fd, const uint8_t *hello, size_t length, bool capture,
   if (capture) {
     int cleanup = sensor_send(fd, QUERY_TLS_END, io.counter++, 0);
     printf("tls_cleanup_sent=%s\n", cleanup == 0 ? "yes" : "no");
-    int driver_off = sensor_send(fd, QUERY_DRIVER_STATE_OFF, io.counter++, 0);
-    printf("driver_state_off_sent=%s\n", driver_off == 0 ? "yes" : "no");
     if (!ret && cleanup != 0)
       ret = cleanup;
-    if (!ret && driver_off != 0)
-      ret = driver_off;
   }
   mbedtls_ssl_free(&tls);
   mbedtls_ssl_config_free(&config);
