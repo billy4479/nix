@@ -6,6 +6,6 @@
 # latest build at runtime.
 fetchurl {
   name = "geoip-aio-all.mmdb";
-  url = "https://github.com/P3TERX/GeoLite.mmdb/releases/download/2026.12.01/GeoLite2-City.mmdb";
-  hash = "sha256-Jz+z3ABTFtA9eixsl1m85DfUZIl1Ajqu3yHxHrJbh1U=";
+  url = "https://github.com/FyraLabs/geolite2/releases/download/1796789252/GeoLite2-City.mmdb";
+  hash = "sha256-T36rWBQIQ1qDMU6yZWAvcAym+igWYMu+Boyi4VJir+s=";
 }
