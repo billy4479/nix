@@ -61,17 +61,18 @@ in
   # read-only store bind crash with EROFS. Reseeding on every start is
   # cheap and self-healing; version bumps land in a fresh directory while
   # the old one stays for reference.
-  systemd.services."nerdctl-jellyfin".preStart = lib.mkIf (options ? nerdctl-containers) (
-    lib.mkAfter # sh
-      ''
-        plugdir=${baseSSDDir}/config/plugins/SSO-Auth/${ssoAuthPlugin.version}
-        mkdir -p "$plugdir"
-        install -m 0644 \
-          ${ssoAuthPlugin}/plugins/SSO-Auth/${ssoAuthPlugin.version}/*.dll \
-          "$plugdir/"
-        chown -R ${toString containerUid}:5000 ${baseSSDDir}/config/plugins/SSO-Auth
-      ''
-  );
+  systemd.services = lib.mkIf (options ? nerdctl-containers) {
+    "nerdctl-jellyfin".preStart =
+      lib.mkAfter # sh
+        ''
+          plugdir=${baseSSDDir}/config/plugins/SSO-Auth/${ssoAuthPlugin.version}
+          mkdir -p "$plugdir"
+          install -m 0644 \
+            ${ssoAuthPlugin}/plugins/SSO-Auth/${ssoAuthPlugin.version}/*.dll \
+            "$plugdir/"
+          chown -R ${toString containerUid}:5000 ${baseSSDDir}/config/plugins/SSO-Auth
+        '';
+  };
 
   polpetta.services.jellyfin = {
     container = {
