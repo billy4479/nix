@@ -1,6 +1,6 @@
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp5120/gxfp5120-proto.c
---- a/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:32:39.149730174 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:33:19.946875116 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:44:36.171288415 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:44:55.523357666 +0000
 @@ -7,6 +7,7 @@
  #include "goodix_sift.h"
  
@@ -9,7 +9,30 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
  #include <stdio.h>
  #include <stdlib.h>
  #include <string.h>
-@@ -97,8 +98,27 @@
+@@ -82,23 +83,44 @@
+                 ((b0 + acc[i + 1] + acc[i + 2]) & 0xff) == acc[i + 3]) {
+                 size_t total = 4 + (size_t) acc[i + 1] + ((size_t) acc[i + 2] << 8);
+                 if (total >= 6 && total <= 65536 && i + total <= *accn) {
+-                    if (d->tls.ch_len == 0 && total == 56 &&
++                    if (b0 == 0xb0 && d->tls.ch_len == 0 && total >= 54 &&
++                        total - 9 <= sizeof (d->tls.ch_msg) &&
+                         acc[i + 4] == 0x16 && acc[i + 9] == 0x01) {
+-                        memcpy (d->tls.ch_msg, acc + i + 9, 47);
+-                        d->tls.ch_len = 47;
++                        d->tls.ch_len = total - 9;
++                        memcpy (d->tls.ch_msg, acc + i + 9, d->tls.ch_len);
+                         memcpy (d->tls.cr, acc + i + 9 + 6, 32);
+                     }
+-                    if (d->tls.cke_len == 0 && total == 30 &&
++                    if (b0 == 0xb0 && d->tls.cke_len == 0 && total >= 15 &&
++                        total - 9 <= sizeof (d->tls.cke_msg) &&
+                         acc[i + 4] == 0x16 && acc[i + 9] == 0x10) {
+-                        memcpy (d->tls.cke_msg, acc + i + 9, 21);
+-                        d->tls.cke_len = 21;
++                        d->tls.cke_len = total - 9;
++                        memcpy (d->tls.cke_msg, acc + i + 9, d->tls.cke_len);
+                     }
+                     if (total == 24 && acc[i + 4] == 0x36 && acc[i + 5] == 0x11) {
                          memcpy (d->fdt_frame, acc + i, 24);
                          d->fdt_ok = TRUE;
                      }
@@ -39,7 +62,33 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
                      if (d->exit_prefix_len && total >= d->exit_prefix_len &&
                          memcmp (acc + i, d->exit_prefix, d->exit_prefix_len) == 0)
                          d->exit_hit = TRUE;
-@@ -133,10 +153,8 @@
+@@ -115,28 +137,26 @@
+     }
+ }
+ 
+-/* one drain read: bb f1 + 64B transfer, 60 payload bytes */
++/* one drain read: full 256B ITE EC mailbox parcel read so 72B OTP and
++ * variable-length TLS handshake frames are never truncated. */
+ static int
+ drain_read (GxDev *d, uint8_t *acc, size_t *accn, size_t acc_cap)
+ {
+-    uint8_t tx[64], rx[64];
+-    memset (tx, 0, sizeof (tx));
+-    tx[0] = 0xbb; tx[1] = 0xf1;
+-    if (gx_ec_xfer (&d->ec, tx, rx, 64) < 0)
++    uint8_t st[4], win[256];
++
++    if (gx_ec_parcel_read (&d->ec, st, win) < 0)
+         return -1;
+-    if (*accn + 60 < acc_cap) {
+-        memcpy (acc + *accn, rx + 4, 60);
+-        *accn += 60;
++    if (sizeof (win) <= acc_cap) {
++        memcpy (acc, win, sizeof (win));
++        *accn = sizeof (win);
+     }
+     parse_stream (d, acc, accn);
+     return 0;
  }
  
  static int
@@ -51,7 +100,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      uint8_t acc[8192];
      size_t accn = 0;
  
-@@ -152,6 +170,30 @@
+@@ -152,6 +172,30 @@
      return 0;
  }
  
@@ -82,7 +131,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
  static void
  set_exit (GxDev *d, const char *hex)
  {
-@@ -210,14 +252,21 @@
+@@ -210,14 +254,21 @@
  {
      const char *env = g_getenv ("GXFP5120_CONFIG");
  
@@ -108,7 +157,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      return FALSE;
  }
  
-@@ -226,35 +275,59 @@
+@@ -226,43 +277,76 @@
  static gboolean
  mount_cold (GxDev *d, GError **error)
  {
@@ -192,7 +241,28 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      send_cmd (d, "a00600a6d103000000d6", 12);  /* D1 */
  
      /* ClientHello arrives during/after the D1 drain */
-@@ -271,7 +344,7 @@
+-    if (d->tls.ch_len != 47) {
+-        set_exit (d, "b03400e4");
+-        read_phase (d, 2.0);
++    if (d->tls.ch_len == 0) {
++        uint8_t acc[512];
++        size_t accn = 0;
++        double t0 = gx_now_s ();
++
++        while (gx_now_s () - t0 < 2.0 && d->tls.ch_len == 0) {
++            if (g_atomic_int_get (&d->cancelled))
++                break;
++            if (drain_read (d, acc, &accn, sizeof (acc)) < 0)
++                break;
++            g_usleep (2000);
++        }
+     }
+-    if (d->tls.ch_len != 47) {
++    if (d->tls.ch_len == 0) {
+         g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                      "ClientHello not captured");
+         return FALSE;
+@@ -271,7 +355,7 @@
  
      fl = gx_tls_build_sh (&d->tls, fr);
      gx_ec_write_milan (&d->ec, fr, fl);
@@ -201,7 +271,19 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      fl = gx_tls_build_shd (fr);
      gx_ec_write_milan (&d->ec, fr, fl);
      g_usleep (4000);
-@@ -293,37 +366,30 @@
+@@ -280,9 +364,9 @@
+      * Finished record (b0550005) is seen, exactly like cc-cap. A cold
+      * sensor after power-on can take several seconds for this. */
+     set_exit (d, "b0550005");
+-    for (int i = 0; i < 6 && d->tls.cke_len != 21 && !d->exit_hit; i++)
++    for (int i = 0; i < 6 && (d->tls.cke_len == 0 || !d->exit_hit); i++)
+         read_phase (d, 1.0);
+-    if (d->tls.cke_len != 21) {
++    if (d->tls.cke_len == 0) {
+         g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                      "client key exchange not captured");
+         return FALSE;
+@@ -293,37 +377,30 @@
      g_usleep (100000);
      fl = gx_tls_build_ccs (fr);
      gx_ec_write_milan (&d->ec, fr, fl);
@@ -251,7 +333,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      if (d->ae_tls != 1) {
          g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
                       "sensor did not mount (tls=0)");
-@@ -826,8 +892,11 @@
+@@ -826,8 +903,11 @@
          d->spi_path = g_strdup (env);
      else if (spidev_override && *spidev_override)
          d->spi_path = g_strdup (spidev_override);
@@ -265,9 +347,32 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      env = g_getenv ("GXFP5120_GPIOCHIP");
      d->gpio_path = g_strdup (env && *env ? env : "/dev/gpiochip0");
      env = g_getenv ("GXFP5120_GPIO_LINE");
+@@ -845,13 +925,19 @@
+         return FALSE;
+     d->ec_open = TRUE;
+ 
+-    if (!d->tls.have_psk && gx_tls_load_psk (&d->tls, error) < 0)
++    if (!d->tls.have_psk && gx_tls_load_psk (&d->tls, error) < 0) {
++        gx_dev_close (d);
+         return FALSE;
+-    if (!d->cfg90_len && !load_cfg90 (d, error))
++    }
++    if (!d->cfg90_len && !load_cfg90 (d, error)) {
++        gx_dev_close (d);
+         return FALSE;
++    }
+ 
+-    if (!gx_dev_ensure_mounted (d, error))
++    if (!gx_dev_ensure_mounted (d, error)) {
++        gx_dev_close (d);
+         return FALSE;
++    }
+ 
+     /* Windows takes a session-start (no finger) capture before any press;
+      * best-effort here - a failure must not block device open */
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.c b/libfprint/drivers/gxfp5120/gxfp5120.c
---- a/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:32:39.149730174 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:32:48.219762388 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:44:36.171288415 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:44:36.176288433 +0000
 @@ -597,9 +597,9 @@
    else if (udev_spi && *udev_spi)
      spi = udev_spi;
@@ -281,8 +386,8 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.c b/libfprint/drivers/gxfp5120/g
        self->spidev_path = g_strdup (spi);
        fpi_device_probe_complete (dev, "gxfp5120-spi", NULL, NULL);
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.h b/libfprint/drivers/gxfp5120/gxfp5120.h
---- a/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:32:39.148730170 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:32:48.183762260 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:44:36.171288415 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:44:55.336356996 +0000
 @@ -34,6 +34,17 @@
  #define GX_NOFINGER_MIN 1200.0
  #define GX_ENROLL_MIN_MATCH 10 /* logging bar for stage-vs-prior-view scores (not enforced) */
@@ -301,6 +406,17 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.h b/libfprint/drivers/gxfp5120/g
  
  /* ---- transport ---- */
  
+@@ -66,8 +77,8 @@
+     uint8_t   cr[32];          /* sensor ClientHello random */
+     uint8_t   master[48];
+     uint8_t   cmac[32], smac[32], cwk[16], swk[16];
+-    uint8_t   ch_msg[64];  size_t ch_len;
+-    uint8_t   cke_msg[64]; size_t cke_len;
++    uint8_t   ch_msg[256];  size_t ch_len;
++    uint8_t   cke_msg[256]; size_t cke_len;
+     uint8_t   sh_msg[96];  size_t sh_len;
+     gboolean  have_keys;
+ } GxTls;
 @@ -107,6 +118,12 @@
      uint8_t  fdt_frame[32];
      gboolean fdt_ok;
