@@ -75,8 +75,14 @@
   systemd.services.tailscaled.environment.TS_DEBUG_FIREWALL_MODE = "nftables";
 
   systemd.services.tailscaled-autoconnect = {
-    wants = [ "headscale.service" ];
-    after = [ "headscale.service" ];
+    wants = [
+      "headscale.service"
+      "nginx.service"
+    ];
+    after = [
+      "headscale.service"
+      "nginx.service"
+    ];
   };
 
   # Bound host nix-daemon builds triggered by t3code so a runaway build cannot
