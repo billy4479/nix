@@ -56,10 +56,13 @@ assert lib.assertMsg (lib.all
 assert lib.assertMsg (failedAssertions == [ ]) (
   lib.concatMapStringsSep "\n" (a: a.message) failedAssertions
 );
-assert lib.assertMsg (lib.all (
-  name: lib.elem "polpetta-raw-firewall.service" serverone.systemd.services."container-${name}".requires
-) (builtins.attrNames serverone.polpetta.containers))
-  "Every container service must require polpetta-raw-firewall.service";
+assert lib.assertMsg (lib.all
+  (
+    name:
+    lib.elem "polpetta-raw-firewall.service" serverone.systemd.services."container-${name}".requires
+  )
+  (builtins.attrNames serverone.polpetta.containers)
+) "Every container service must require polpetta-raw-firewall.service";
 assert lib.all (exporter: exporter.listenAddress == "127.0.0.1") localExporters;
 assert vps.services.prometheus.exporters.node.listenAddress == "10.100.0.1";
 assert serverone.services.prometheus.alertmanager.listenAddress == "127.0.0.1";

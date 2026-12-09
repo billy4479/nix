@@ -46,16 +46,18 @@ in
   # The app reads all four OIDC settings as a unit: the template renders
   # them together (ff-style) so a half-rendered secret file cannot turn
   # the admin login off or leave it half-wired (the app refuses to start).
-  sops.templates."game-server-runner-env".content = lib.mkIf ((options.polpetta or { }) ? containers) (
-    # sh
-    ''
-      OIDC_ISSUER=https://idp.${domain}
-      OIDC_CLIENT_ID=${config.sops.placeholder."game-server-runner-oauth-client-id"}
-      OIDC_CLIENT_SECRET=${config.sops.placeholder."game-server-runner-oauth-client-secret"}
-      ADMIN_USERNAME=jack
-      RESTIC_PASSWORD=${config.sops.placeholder."game-server-runner-restic-password"}
-    ''
-  );
+  sops.templates."game-server-runner-env".content =
+    lib.mkIf ((options.polpetta or { }) ? containers)
+      (
+        # sh
+        ''
+          OIDC_ISSUER=https://idp.${domain}
+          OIDC_CLIENT_ID=${config.sops.placeholder."game-server-runner-oauth-client-id"}
+          OIDC_CLIENT_SECRET=${config.sops.placeholder."game-server-runner-oauth-client-secret"}
+          ADMIN_USERNAME=jack
+          RESTIC_PASSWORD=${config.sops.placeholder."game-server-runner-restic-password"}
+        ''
+      );
 
   # Global config (config.toml, the old config.yml). The telegram
   # placeholders are not secrets but this is part of the one sops edit
@@ -89,9 +91,11 @@ in
     '';
   };
 
-  sops.templates."game-server-runner-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
-    "container-${name}.service"
-  ];
+  sops.templates."game-server-runner-env".restartUnits =
+    lib.mkIf ((options.polpetta or { }) ? containers)
+      [
+        "container-${name}.service"
+      ];
 
   polpetta.services.${name} = {
     container = {

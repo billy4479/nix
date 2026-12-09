@@ -54,9 +54,11 @@ in
     ''
   );
 
-  sops.templates."lunamultiplayer-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
-    "container-${name}.service"
-  ];
+  sops.templates."lunamultiplayer-env".restartUnits =
+    lib.mkIf ((options.polpetta or { }) ? containers)
+      [
+        "container-${name}.service"
+      ];
 
   sops.templates."lunamultiplayer-config" = lib.mkIf ((options.polpetta or { }) ? containers) {
     owner = "container-${toString config.polpetta.containers.${name}.uid}";
