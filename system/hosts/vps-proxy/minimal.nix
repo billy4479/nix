@@ -183,7 +183,7 @@ in
       dates = "weekly";
       options = "--delete-older-than 7d";
     };
-    settings = {
+    settings = (import ../../../flake/caches.nix { }) // {
       experimental-features = [
         "nix-command"
         "flakes"
