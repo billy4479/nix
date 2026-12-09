@@ -139,6 +139,15 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
   }
   puts("firmware=GF_ITE_EC_20066");
   if (identify || calibration || configured) {
+    if (configured) {
+      /* OEM init_FPSensor resets the sensor die (0xA2) before 0x82/0xA6 so
+       * OTP can be read even if the sensor is already configured. */
+      if (sensor_send(fd, QUERY_SENSOR_RESET, counter++, 0) != 0) {
+        puts("result=sensor_reset_failed");
+        return 1;
+      }
+      sensor_pause(50);
+    }
     result = query(fd, NULL, QUERY_CHIP_ID, counter++, &reply);
     if ((result != 0 || reply.length != 4) && configured) {
       /* Recover if a previous run left the MCU in SetDriverState(0). */
@@ -179,9 +188,10 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     }
     uint8_t packet[CONFIG_PACKET_SIZE];
     uint8_t dac_packet[DAC_PACKET_SIZE];
-    /* Reserve counters: D5 (+0), 97 (+1), 70 (+2), 98 (+3), 90 (+4). */
-    if (!sensor_dac_packet(reply.data, counter + 3, dac_packet) ||
-        !sensor_configuration(reply.data, counter + 4, packet)) {
+    /* Reserve counters: D5 (+0), 97 (+1), A2 (+2), 70 (+3), 98 (+4), 90 (+5).
+     */
+    if (!sensor_dac_packet(reply.data, counter + 4, dac_packet) ||
+        !sensor_configuration(reply.data, counter + 5, packet)) {
       puts("result=otp_calibration_integrity_failed");
       return 2;
     }
@@ -197,8 +207,13 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
       return 1;
     }
     sensor_pause(10);
-    /* OEM init_FPSensor sequence: setmode idle (0x70) -> SetDac (0x98) -> 0x90.
+    /* OEM init_FPSensor sequence: A2 reset -> 0x70 idle -> 0x98 SetDac -> 0x90.
      */
+    if (sensor_send(fd, QUERY_SENSOR_RESET, counter++, 0) != 0) {
+      puts("result=sensor_reset_failed");
+      return 1;
+    }
+    sensor_pause(50);
     if (sensor_send(fd, QUERY_IDLE, counter++, 0) != 0) {
       puts("result=idle_transfer_failed");
       return 1;

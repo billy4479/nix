@@ -53,6 +53,14 @@ size_t sensor_query_packet(enum sensor_query query, uint16_t counter,
     length = 2;
     payload[0] = 0x14;
     break;
+  case QUERY_SENSOR_RESET:
+    /* OEM ResetSensor (0x6a2f0): cmd0=0xa, cmd1=1 -> 0xa2, {1, 0x14} (20 ms).
+     */
+    command = 0xa2;
+    length = 2;
+    payload[0] = 1;
+    payload[1] = 0x14;
+    break;
   case QUERY_HASH:
   case QUERY_WRAPPED: {
     command = 0xe4;
