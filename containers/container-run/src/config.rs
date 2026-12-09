@@ -26,7 +26,6 @@ pub struct ContainerConfig {
     pub name: String,
     pub image_root: PathBuf,
     pub nix_store: NixStoreMode,
-    pub read_only_rootfs: bool,
     pub working_directory: PathBuf,
     pub path_env: String,
     pub uid: Option<u32>,
@@ -46,7 +45,6 @@ impl ContainerConfig {
         let mut name: Option<String> = None;
         let mut image_root: Option<PathBuf> = None;
         let mut nix_store: Option<NixStoreMode> = None;
-        let mut read_only_rootfs = false;
         let mut working_directory = PathBuf::from("/");
         let mut path_env = String::from("/bin:/usr/bin");
         let mut uid: Option<u32> = None;
@@ -76,7 +74,6 @@ impl ContainerConfig {
                         nix_store = Some(NixStoreMode::HostDaemon);
                     }
                 }
-                "READ_ONLY_ROOTFS" => read_only_rootfs = parse_bool(value, lineno)?,
                 "WORKDIR" => working_directory = PathBuf::from(value),
                 "PATH" => path_env = value.to_owned(),
                 "UID" => {
@@ -149,7 +146,6 @@ impl ContainerConfig {
             name,
             image_root,
             nix_store,
-            read_only_rootfs,
             working_directory,
             path_env,
             uid,
@@ -184,7 +180,6 @@ mod tests {
 NAME\tnginx
 IMAGE_ROOT\t/nix/store/aaa-nginx-root
 CLOSURE_FILE\t/nix/store/bbb-closure/store-paths
-READ_ONLY_ROOTFS\t1
 WORKDIR\t/
 UID\t5006
 GID\t5000
@@ -202,7 +197,6 @@ ARG\tdaemon off;
 ";
         let cfg = ContainerConfig::parse(raw).unwrap();
         assert_eq!(cfg.name, "nginx");
-        assert!(cfg.read_only_rootfs);
         assert_eq!(cfg.uid, Some(5006));
         assert_eq!(cfg.gid, Some(5000));
         assert_eq!(cfg.capabilities, vec![10]);

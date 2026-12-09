@@ -170,12 +170,6 @@ lib.types.submodule (
         description = "Whether to prevent the container processes from gaining privileges through exec.";
       };
 
-      readOnlyRootfs = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = "Whether to remount the container's root filesystem read-only after setup.";
-      };
-
       environment = lib.mkOption {
         type = lib.types.attrsOf lib.types.str;
         default = { };

@@ -8,7 +8,6 @@ in
   polpetta.services.${name} = {
     container = {
       id = 12;
-      readOnlyRootfs = true;
 
       entrypoint = [
         "${pkgs.darkhttpd}/bin/darkhttpd"

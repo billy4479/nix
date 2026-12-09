@@ -137,7 +137,6 @@ in
         }
       ];
 
-      readOnlyRootfs = true;
       shmSize = "128m";
       stopTimeout = 120;
     };

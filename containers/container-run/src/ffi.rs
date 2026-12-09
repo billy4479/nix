@@ -13,6 +13,7 @@ pub const MS_REC: usize = 16384;
 pub const MS_PRIVATE: usize = 1 << 18;
 
 pub const MNT_DETACH: i32 = 2;
+pub const CLONE_NEWUTS: i32 = 0x0400_0000;
 
 pub const PR_SET_KEEPCAPS: i32 = 8;
 pub const PR_CAPBSET_DROP: i32 = 24;
@@ -77,6 +78,8 @@ unsafe extern "C" {
     fn setresgid(rgid: u32, egid: u32, sgid: u32) -> i32;
     fn setresuid(ruid: u32, euid: u32, suid: u32) -> i32;
     fn prctl(option: i32, arg2: usize, arg3: usize, arg4: usize, arg5: usize) -> i32;
+    fn unshare(flags: i32) -> i32;
+    fn sethostname(name: *const u8, len: usize) -> i32;
 }
 
 fn cstr_path(path: &Path) -> io::Result<CString> {
@@ -169,6 +172,22 @@ pub fn mount_flags_for(path: &Path) -> io::Result<usize> {
     let st = unsafe { buf.assume_init() };
     // ST_* flags match MS_* flags for RDONLY/NOSUID/NODEV/NOEXEC on Linux.
     Ok(st.f_flag & (MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC))
+}
+
+pub fn setup_uts(hostname: &str) -> io::Result<()> {
+    if unsafe { unshare(CLONE_NEWUTS) } != 0 {
+        return Err(io::Error::new(
+            io::Error::last_os_error().kind(),
+            format!("unshare(CLONE_NEWUTS): {}", io::Error::last_os_error()),
+        ));
+    }
+    if unsafe { sethostname(hostname.as_ptr(), hostname.len()) } != 0 {
+        return Err(io::Error::new(
+            io::Error::last_os_error().kind(),
+            format!("sethostname({hostname:?}): {}", io::Error::last_os_error()),
+        ));
+    }
+    Ok(())
 }
 
 pub fn drop_privileges(

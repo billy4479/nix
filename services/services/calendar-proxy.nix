@@ -16,7 +16,6 @@ in
   polpetta.services.${name} = {
     container = {
       id = 4;
-      readOnlyRootfs = true;
 
       entrypoint = [ (lib.getExe pkgs.calendar-proxy) ];
 

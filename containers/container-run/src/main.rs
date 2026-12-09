@@ -36,6 +36,11 @@ fn main() -> ExitCode {
         }
     };
 
+    if let Err(e) = ffi::setup_uts(&cfg.name) {
+        eprintln!("container-run({}): UTS setup failed: {e}", cfg.name);
+        return ExitCode::from(1);
+    }
+
     if let Err(e) = mount::setup_rootfs(&cfg) {
         eprintln!("container-run({}): rootfs setup failed: {e}", cfg.name);
         return ExitCode::from(1);

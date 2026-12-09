@@ -9,9 +9,44 @@ use crate::ffi::{
     do_mount, do_pivot_root, do_umount2, mount_flags_for,
 };
 
-fn join_in_root(root: &Path, container_path: &Path) -> PathBuf {
+/// Replace any `buildEnv` symlinks along `container_path` inside `root` so
+/// mountpoint creation and `mount(2)` stay inside `root` before `pivot_root`
+/// instead of following symlinks into the read-only host `/nix/store`.
+fn materialize_target(root: &Path, container_path: &Path) -> io::Result<PathBuf> {
     let rel = container_path.strip_prefix("/").unwrap_or(container_path);
-    root.join(rel)
+    let components: Vec<_> = rel.components().collect();
+    let mut cur = root.to_path_buf();
+
+    for (idx, comp) in components.iter().enumerate() {
+        cur.push(comp);
+        let is_last = idx + 1 == components.len();
+        let meta = match fs::symlink_metadata(&cur) {
+            Ok(m) => m,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        if !meta.file_type().is_symlink() {
+            continue;
+        }
+        if is_last {
+            fs::remove_file(&cur)?;
+        } else {
+            let entries: Vec<_> = match fs::read_dir(&cur) {
+                Ok(rd) => rd
+                    .filter_map(Result::ok)
+                    .map(|e| (e.file_name(), e.path()))
+                    .collect(),
+                Err(_) => Vec::new(),
+            };
+            fs::remove_file(&cur)?;
+            fs::create_dir(&cur)?;
+            for (name, target) in entries {
+                symlink(target, cur.join(name))?;
+            }
+        }
+    }
+
+    Ok(cur)
 }
 
 fn ensure_mountpoint(host_path: &Path, target: &Path) -> io::Result<()> {
@@ -97,7 +132,8 @@ fn setup_nix_store(new_root: &Path, mode: &NixStoreMode) -> io::Result<()> {
             for etc_nix_file in ["/etc/nix/nix.conf", "/etc/nix/registry.json"] {
                 let p = Path::new(etc_nix_file);
                 if p.exists() {
-                    bind_mount(p, &join_in_root(new_root, p), true)?;
+                    let target = materialize_target(new_root, p)?;
+                    bind_mount(p, &target, true)?;
                 }
             }
         }
@@ -158,7 +194,8 @@ fn setup_dev(new_root: &Path, shm_size: &str, devices: &[PathBuf]) -> io::Result
 
     for device in devices {
         if device.exists() {
-            bind_mount(device, &join_in_root(new_root, device), false)?;
+            let target = materialize_target(new_root, device)?;
+            bind_mount(device, &target, false)?;
         }
     }
 
@@ -200,7 +237,7 @@ pub fn setup_rootfs(cfg: &ContainerConfig) -> io::Result<()> {
         Some(&overlay_opts),
     )?;
 
-    // Preserve host /proc (with systemd's ProtectProc=invisible + ProcSubset=pid).
+    // Preserve host /proc (with systemd's ProtectProc=invisible).
     let proc_dir = new_root.join("proc");
     fs::create_dir_all(&proc_dir)?;
     do_mount(
@@ -215,11 +252,12 @@ pub fn setup_rootfs(cfg: &ContainerConfig) -> io::Result<()> {
     setup_nix_store(&new_root, &cfg.nix_store)?;
 
     if let Some(resolv) = &cfg.resolv_conf {
-        bind_mount(resolv, &new_root.join("etc/resolv.conf"), true)?;
+        let target = materialize_target(&new_root, Path::new("/etc/resolv.conf"))?;
+        bind_mount(resolv, &target, true)?;
     }
 
     for t in &cfg.tmpfs {
-        let target = join_in_root(&new_root, &t.container_path);
+        let target = materialize_target(&new_root, &t.container_path)?;
         fs::create_dir_all(&target)?;
         let opts = match &t.options {
             Some(o) if o.contains("mode=") => o.clone(),
@@ -236,7 +274,7 @@ pub fn setup_rootfs(cfg: &ContainerConfig) -> io::Result<()> {
     }
 
     for v in &cfg.volumes {
-        let target = join_in_root(&new_root, &v.container_path);
+        let target = materialize_target(&new_root, &v.container_path)?;
         bind_mount(&v.host_path, &target, v.read_only)?;
     }
 
@@ -249,9 +287,7 @@ pub fn setup_rootfs(cfg: &ContainerConfig) -> io::Result<()> {
     do_umount2(Path::new("/.oldroot"), MNT_DETACH)?;
     let _ = fs::remove_dir("/.oldroot");
 
-    if cfg.read_only_rootfs {
-        do_mount(None, Path::new("/"), None, MS_REMOUNT | MS_RDONLY, None)?;
-    }
+    do_mount(None, Path::new("/"), None, MS_REMOUNT | MS_RDONLY, None)?;
 
     Ok(())
 }

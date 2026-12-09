@@ -82,7 +82,7 @@ let
         type nat hook postrouting priority srcnat; policy accept;
         # Localhost -> container DNAT and container-to-host-port hairpin.
         ip saddr 127.0.0.0/8 oifname "${bridgeName}" masquerade
-        iifname "${bridgeName}" oifname "${bridgeName}" ip saddr 10.0.1.0/24 ip daddr 10.0.1.0/24 masquerade
+        iifname "${bridgeName}" oifname "${bridgeName}" ip saddr 10.0.1.0/24 ip daddr 10.0.1.0/24 ct status dnat masquerade
       }
     '';
 
@@ -187,7 +187,6 @@ let
             if cfg.hostNixDaemon then [ "HOST_NIX_DAEMON\t1" ] else [ "CLOSURE_FILE\t${closure}/store-paths" ]
           )
           ++ [
-            "READ_ONLY_ROOTFS\t${if cfg.readOnlyRootfs then "1" else "0"}"
             "WORKDIR\t${if cfg.workingDirectory != null then cfg.workingDirectory else "/"}"
             "PATH\t${cfg.environment.PATH or "/bin:/usr/bin"}"
             "NO_NEW_PRIVILEGES\t${if cfg.noNewPrivileges then "1" else "0"}"
@@ -302,11 +301,12 @@ let
 
         preStart = # sh
           ''
+                        
             ${volumeDirScript {
               inherit uid gid;
               inherit (cfg) volumes;
             }}
-            ${cfg.extraPreStart}
+                        ${cfg.extraPreStart}
           '';
 
         serviceConfig = {
@@ -316,7 +316,6 @@ let
           PrivateIPC = true;
           PrivateDevices = !hasDevices;
           ProtectProc = "invisible";
-          ProcSubset = "pid";
           ProtectKernelTunables = true;
           ProtectKernelModules = true;
           ProtectControlGroups = true;
