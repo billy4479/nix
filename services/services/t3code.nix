@@ -13,6 +13,8 @@ let
   uid = 5021;
   baseDir = "/mnt/SSD/apps/t3code";
   home = "/home/t3";
+  hasContainers = (options.polpetta or { }) ? containers;
+  atticEnabled = hasContainers && (config.polpetta.atticPush.enable or false);
   preview = config.polpetta.generated.agentPreview;
   extensions = import ../pi/extensions { inherit pkgs; };
   installCodexDirenv = import ../codex/setup.nix { inherit pkgs; };
@@ -77,6 +79,7 @@ let
         android-tools
         nix
         nh
+        attic-client
         git
         t3code
       ])
@@ -155,7 +158,7 @@ let
   };
 in
 {
-  sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
+  sops.secrets = lib.mkIf hasContainers {
     # Keep the existing agent identity without changing the encrypted secret.
     openchamber-ssh-key = {
       owner = "container-${toString uid}";
@@ -163,6 +166,20 @@ in
       mode = "0400";
       restartUnits = [ "t3code.service" ];
     };
+  };
+
+  sops.templates."t3code-attic-config" = lib.mkIf atticEnabled {
+    owner = "container-${toString uid}";
+    group = "containers";
+    mode = "0400";
+    restartUnits = [ "t3code.service" ];
+    content = ''
+      default-server = "polpetta"
+
+      [servers.polpetta]
+      endpoint = "${config.polpetta.atticPush.endpoint}"
+      token = "${config.sops.placeholder.attic-push-token}"
+    '';
   };
 
   polpetta.services.t3code = {
@@ -210,8 +227,8 @@ in
           containerPath = home;
           customPermissionScript = # sh
             ''
-              mkdir -p "${baseDir}/home/.ssh"
-              chown 5021:5000 "${baseDir}/home" "${baseDir}/home/.ssh"
+              mkdir -p "${baseDir}/home/.ssh" "${baseDir}/home/.config/attic"
+              chown 5021:5000 "${baseDir}/home" "${baseDir}/home/.ssh" "${baseDir}/home/.config" "${baseDir}/home/.config/attic"
               chmod 0700 "${baseDir}/home" "${baseDir}/home/.ssh"
               ${pkgs.acl}/bin/setfacl -m g:admin:rwx,d:g:admin:rwx "${baseDir}/home"
             '';
@@ -254,7 +271,12 @@ in
           containerPath = "${home}/.ssh/id_ed25519";
           readOnly = true;
         }
-      ];
+      ]
+      ++ lib.optional atticEnabled {
+        hostPath = config.sops.templates."t3code-attic-config".path;
+        containerPath = "${home}/.config/attic/config.toml";
+        readOnly = true;
+      };
     };
     web = {
       port = 3000;
