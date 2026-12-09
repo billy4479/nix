@@ -99,8 +99,13 @@ pkgs.testers.runNixOSTest {
           copyToRoot = [
             pkgs.nix
             # Regression test: a buildEnv symlink at /etc/nix must not fail
-            # HostDaemon bind-mounts of /etc/nix/{nix.conf,registry.json}.
-            (pkgs.writeTextDir "/etc/nix/nix.conf" "experimental-features = nix-command\n")
+            # HostDaemon bind-mounts of /etc/nix/{nix.conf,registry.json} or
+            # break sibling entries in the same materialized directory.
+            (pkgs.runCommand "dev-etc-nix" { } ''
+              mkdir -p "$out/etc/nix"
+              printf 'experimental-features = nix-command\n' >"$out/etc/nix/nix.conf"
+              printf 'keep-me\n' >"$out/etc/nix/sibling.txt"
+            '')
           ];
           entrypoint = [ "/bin/sh" ];
           cmd = [
@@ -144,6 +149,8 @@ pkgs.testers.runNixOSTest {
     machine.fail(f"exec-in-container app test -e {hello_path}")
 
     # 6. hostNixDaemon container can talk to host nix-daemon as untrusted user
+    #    and preserves sibling files in materialized buildEnv symlink dirs
     machine.succeed("exec-in-container dev /bin/nix store ping --store daemon")
+    assert machine.succeed("exec-in-container dev cat /etc/nix/sibling.txt").strip() == "keep-me"
   '';
 }

@@ -31,10 +31,25 @@ fn materialize_target(root: &Path, container_path: &Path) -> io::Result<PathBuf>
         if is_last {
             fs::remove_file(&cur)?;
         } else {
-            let entries: Vec<_> = match fs::read_dir(&cur) {
+            let link_target = fs::read_link(&cur)?;
+            let read_target = if link_target.is_absolute() {
+                link_target.clone()
+            } else {
+                cur.parent().unwrap_or(root).join(&link_target)
+            };
+            let symlink_base = if link_target.is_absolute() {
+                link_target
+            } else {
+                PathBuf::from("..").join(link_target)
+            };
+            let entries: Vec<_> = match fs::read_dir(&read_target) {
                 Ok(rd) => rd
                     .filter_map(Result::ok)
-                    .map(|e| (e.file_name(), e.path()))
+                    .map(|e| {
+                        let name = e.file_name();
+                        let target = symlink_base.join(&name);
+                        (name, target)
+                    })
                     .collect(),
                 Err(_) => Vec::new(),
             };
@@ -256,30 +271,52 @@ pub fn setup_rootfs(cfg: &ContainerConfig) -> io::Result<()> {
         bind_mount(resolv, &target, true)?;
     }
 
-    for t in &cfg.tmpfs {
-        let target = materialize_target(&new_root, &t.container_path)?;
-        fs::create_dir_all(&target)?;
-        let opts = match &t.options {
-            Some(o) if o.contains("mode=") => o.clone(),
-            Some(o) => format!("mode=1777,{o}"),
-            None => "mode=1777".to_owned(),
-        };
-        do_mount(
-            Some(Path::new("tmpfs")),
-            &target,
-            Some("tmpfs"),
-            MS_NOSUID | MS_NODEV,
-            Some(&opts),
-        )?;
+    // Mount shallower container paths before deeper ones across both tmpfs
+    // and volumes so nested mounts are never shadowed.
+    enum MountEntry<'a> {
+        Tmpfs(&'a crate::config::TmpfsMount),
+        Volume(&'a crate::config::VolumeMount),
+    }
+    impl MountEntry<'_> {
+        fn container_path(&self) -> &Path {
+            match self {
+                Self::Tmpfs(t) => &t.container_path,
+                Self::Volume(v) => &v.container_path,
+            }
+        }
     }
 
-    // Mount shallower container paths before deeper ones so nested mounts
-    // (e.g. a ro config file inside a rw directory) are never shadowed.
-    let mut volumes: Vec<_> = cfg.volumes.iter().collect();
-    volumes.sort_by_key(|v| v.container_path.components().count());
-    for v in volumes {
-        let target = materialize_target(&new_root, &v.container_path)?;
-        bind_mount(&v.host_path, &target, v.read_only)?;
+    let mut mounts: Vec<MountEntry<'_>> = cfg
+        .tmpfs
+        .iter()
+        .map(MountEntry::Tmpfs)
+        .chain(cfg.volumes.iter().map(MountEntry::Volume))
+        .collect();
+    mounts.sort_by_key(|m| m.container_path().components().count());
+
+    for entry in mounts {
+        match entry {
+            MountEntry::Tmpfs(t) => {
+                let target = materialize_target(&new_root, &t.container_path)?;
+                fs::create_dir_all(&target)?;
+                let opts = match &t.options {
+                    Some(o) if o.contains("mode=") => o.clone(),
+                    Some(o) => format!("mode=1777,{o}"),
+                    None => "mode=1777".to_owned(),
+                };
+                do_mount(
+                    Some(Path::new("tmpfs")),
+                    &target,
+                    Some("tmpfs"),
+                    MS_NOSUID | MS_NODEV,
+                    Some(&opts),
+                )?;
+            }
+            MountEntry::Volume(v) => {
+                let target = materialize_target(&new_root, &v.container_path)?;
+                bind_mount(&v.host_path, &target, v.read_only)?;
+            }
+        }
     }
 
     let put_old = new_root.join(".oldroot");
@@ -294,4 +331,81 @@ pub fn setup_rootfs(cfg: &ContainerConfig) -> io::Result<()> {
     do_mount(None, Path::new("/"), None, MS_REMOUNT | MS_RDONLY, None)?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "container-run-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn materialize_target_preserves_siblings_for_absolute_dir_symlink() {
+        let base = unique_temp_dir("abs");
+        let store_dir = base.join("store/etc/nix");
+        fs::create_dir_all(&store_dir).unwrap();
+        fs::write(store_dir.join("nix.conf"), "old").unwrap();
+        fs::write(store_dir.join("sibling.conf"), "keep-me").unwrap();
+
+        let root = base.join("root");
+        fs::create_dir_all(root.join("etc")).unwrap();
+        symlink(&store_dir, root.join("etc/nix")).unwrap();
+
+        let target = materialize_target(&root, Path::new("/etc/nix/nix.conf")).unwrap();
+        assert_eq!(target, root.join("etc/nix/nix.conf"));
+        assert!(
+            !fs::symlink_metadata(root.join("etc/nix"))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(!target.exists());
+        assert_eq!(
+            fs::read_link(root.join("etc/nix/sibling.conf")).unwrap(),
+            store_dir.join("sibling.conf")
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("etc/nix/sibling.conf")).unwrap(),
+            "keep-me"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn materialize_target_preserves_siblings_for_relative_dir_symlink() {
+        let base = unique_temp_dir("rel");
+        let root = base.join("root");
+        let real_dir = root.join("etc/real-nix");
+        fs::create_dir_all(&real_dir).unwrap();
+        fs::write(real_dir.join("nix.conf"), "old").unwrap();
+        fs::write(real_dir.join("sibling.conf"), "keep-rel").unwrap();
+
+        symlink("real-nix", root.join("etc/nix")).unwrap();
+
+        let target = materialize_target(&root, Path::new("/etc/nix/nix.conf")).unwrap();
+        assert_eq!(target, root.join("etc/nix/nix.conf"));
+        assert_eq!(
+            fs::read_link(root.join("etc/nix/sibling.conf")).unwrap(),
+            PathBuf::from("../real-nix/sibling.conf")
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("etc/nix/sibling.conf")).unwrap(),
+            "keep-rel"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }
