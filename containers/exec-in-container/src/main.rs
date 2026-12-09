@@ -4,10 +4,15 @@ use std::fs;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode};
 
-const NERDCTL: &str = env!("NERDCTL_PATH");
-const CONTAINERD_ADDRESS: &str = env!("CONTAINERD_ADDRESS");
-const CONTAINERD_NAMESPACE: &str = env!("CONTAINERD_NAMESPACE");
+const SYSTEMCTL: &str = env!("SYSTEMCTL_PATH");
+const NSENTER: &str = env!("NSENTER_PATH");
 const ALLOWED_CONTAINERS: &str = env!("ALLOWED_CONTAINERS");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ContainerIdentity {
+    uid: &'static str,
+    gid: &'static str,
+}
 
 fn is_root() -> bool {
     fs::read_to_string("/proc/self/status")
@@ -28,7 +33,8 @@ fn is_root() -> bool {
 fn allowed_container_names() -> Vec<&'static str> {
     let mut names: Vec<&'static str> = ALLOWED_CONTAINERS
         .lines()
-        .filter_map(|line| line.split_once('\t').map(|(name, _)| name))
+        .filter_map(|line| line.split('\t').next())
+        .filter(|name| !name.is_empty())
         .collect();
     names.sort_unstable();
     names
@@ -38,43 +44,70 @@ fn usage_text() -> String {
     format!(
         "Usage: sudo exec-in-container <container> <command> [args...]\n\
          \n\
-         Runs <command> inside a serverone nerdctl container as its configured container user.\n\
+         Runs <command> inside a serverone sandboxed container as its configured container user.\n\
          Stdin is forwarded without a TTY (non-interactive). For logs, use:\n\
          \n\
-           journalctl -u nerdctl-<container>.service\n\
+           journalctl -u container-<container>.service\n\
          \n\
          Allowed containers: {}\n",
         allowed_container_names().join(", ")
     )
 }
 
-fn user_for(container: &OsStr) -> Option<&'static str> {
+fn identity_for(container: &OsStr) -> Option<ContainerIdentity> {
     let container = container.to_str()?;
 
     ALLOWED_CONTAINERS.lines().find_map(|line| {
-        let (name, user) = line.split_once('\t')?;
-        (name == container).then_some(user)
+        let mut parts = line.split('\t');
+        let name = parts.next()?;
+        let uid = parts.next()?;
+        let gid = parts.next()?;
+        (name == container).then_some(ContainerIdentity { uid, gid })
     })
 }
 
-fn nerdctl_command(
-    container: &OsStr,
-    user: &str,
+fn resolve_main_pid(container: &str) -> Result<u32, String> {
+    let unit = format!("container-{container}.service");
+    let output = Command::new(SYSTEMCTL)
+        .env_clear()
+        .args(["show", "--property=MainPID", "--value", &unit])
+        .output()
+        .map_err(|e| format!("failed to query systemd for {unit}: {e}"))?;
+
+    if !output.status.success() {
+        return Err(format!("systemctl show failed for {unit}"));
+    }
+
+    let raw = String::from_utf8_lossy(&output.stdout);
+    let pid: u32 = raw
+        .trim()
+        .parse()
+        .map_err(|_| format!("invalid MainPID {:?} for {unit}", raw.trim()))?;
+    if pid <= 1 {
+        return Err(format!("{unit} is not running"));
+    }
+    Ok(pid)
+}
+
+fn nsenter_command(
+    pid: u32,
+    identity: ContainerIdentity,
     command_and_args: impl IntoIterator<Item = OsString>,
 ) -> Command {
-    let mut command = Command::new(NERDCTL);
+    let mut command = Command::new(NSENTER);
     command
         .env_clear()
-        .env("NERDCTL_TOML", "/dev/null")
-        .arg("--address")
-        .arg(CONTAINERD_ADDRESS)
-        .arg("--namespace")
-        .arg(CONTAINERD_NAMESPACE)
-        .arg("exec")
-        .arg("--interactive")
-        .arg("--user")
-        .arg(user)
-        .arg(container)
+        .env("PATH", "/bin:/usr/bin")
+        .arg("--target")
+        .arg(pid.to_string())
+        .arg("--mount")
+        .arg("--net")
+        .arg("--ipc")
+        .arg("--uts")
+        .arg("--setuid")
+        .arg(identity.uid)
+        .arg("--setgid")
+        .arg(identity.gid)
         .arg("--")
         .args(command_and_args);
     command
@@ -99,16 +132,25 @@ fn main() -> ExitCode {
         eprintln!("exec-in-container: no command supplied");
         return ExitCode::from(2);
     };
-    let Some(user) = user_for(&container) else {
+    let Some(identity) = identity_for(&container) else {
         eprintln!(
             "exec-in-container: container is not allowed (run 'exec-in-container --help' to list allowed containers)"
         );
         return ExitCode::from(1);
     };
 
-    let error = nerdctl_command(&container, user, std::iter::once(command).chain(args)).exec();
+    let container_name = container.to_str().expect("allowlisted names are UTF-8");
+    let pid = match resolve_main_pid(container_name) {
+        Ok(pid) => pid,
+        Err(err) => {
+            eprintln!("exec-in-container: {err}");
+            return ExitCode::from(1);
+        }
+    };
+
+    let error = nsenter_command(pid, identity, std::iter::once(command).chain(args)).exec();
     eprintln!(
-        "exec-in-container: failed to execute nerdctl: {}",
+        "exec-in-container: failed to execute nsenter: {}",
         error.kind()
     );
     ExitCode::from(126)
@@ -124,10 +166,13 @@ mod tests {
     }
 
     #[test]
-    fn constructs_fixed_nerdctl_invocation() {
-        let command = nerdctl_command(
-            OsStr::new("openchamber"),
-            "5021:5000",
+    fn constructs_fixed_nsenter_invocation() {
+        let command = nsenter_command(
+            4242,
+            ContainerIdentity {
+                uid: "5021",
+                gid: "5000",
+            },
             [
                 OsString::from("ls"),
                 OsString::from("-la"),
@@ -135,19 +180,20 @@ mod tests {
             ],
         );
 
-        assert_eq!(command.get_program(), OsStr::new(NERDCTL));
+        assert_eq!(command.get_program(), OsStr::new(NSENTER));
         assert_eq!(
             command_args(&command),
             [
-                "--address",
-                CONTAINERD_ADDRESS,
-                "--namespace",
-                CONTAINERD_NAMESPACE,
-                "exec",
-                "--interactive",
-                "--user",
-                "5021:5000",
-                "openchamber",
+                "--target",
+                "4242",
+                "--mount",
+                "--net",
+                "--ipc",
+                "--uts",
+                "--setuid",
+                "5021",
+                "--setgid",
+                "5000",
                 "--",
                 "ls",
                 "-la",
@@ -157,7 +203,7 @@ mod tests {
         );
         assert_eq!(
             command.get_envs().collect::<Vec<_>>(),
-            [(OsStr::new("NERDCTL_TOML"), Some(OsStr::new("/dev/null")))]
+            [(OsStr::new("PATH"), Some(OsStr::new("/bin:/usr/bin")))]
         );
     }
 
@@ -167,12 +213,11 @@ mod tests {
     }
 
     #[test]
-    fn command_arguments_cannot_become_nerdctl_options() {
+    fn command_arguments_cannot_become_nsenter_options() {
         let hostile = [
-            "--privileged",
-            "--user",
-            "--namespace",
-            "--address",
+            "--all",
+            "--setuid",
+            "--target",
             "-sh",
             ";",
             "&&",
@@ -181,9 +226,12 @@ mod tests {
             "spaces in one argument",
             "newlines\nin one argument",
         ];
-        let command = nerdctl_command(
-            OsStr::new("openchamber"),
-            "5021:5000",
+        let command = nsenter_command(
+            4242,
+            ContainerIdentity {
+                uid: "5021",
+                gid: "5000",
+            },
             hostile.map(OsString::from),
         );
         let args = command_args(&command);
@@ -195,23 +243,31 @@ mod tests {
     #[test]
     fn preserves_non_utf8_command_arguments() {
         let non_utf8 = OsString::from_vec(vec![b'f', b'o', 0x80, b'o']);
-        let command = nerdctl_command(OsStr::new("openchamber"), "5021:5000", [non_utf8.clone()]);
+        let command = nsenter_command(
+            4242,
+            ContainerIdentity {
+                uid: "5021",
+                gid: "5000",
+            },
+            [non_utf8.clone()],
+        );
 
         assert_eq!(command_args(&command).last(), Some(&non_utf8));
     }
 
     #[test]
-    fn only_configured_containers_have_users() {
-        let (name, user) = ALLOWED_CONTAINERS
-            .lines()
-            .next()
-            .unwrap()
-            .split_once('\t')
-            .unwrap();
+    fn only_configured_containers_have_identities() {
+        let mut parts = ALLOWED_CONTAINERS.lines().next().unwrap().split('\t');
+        let name = parts.next().unwrap();
+        let uid = parts.next().unwrap();
+        let gid = parts.next().unwrap();
 
-        assert_eq!(user_for(OsStr::new(name)), Some(user));
-        assert_eq!(user_for(OsStr::new("not-configured")), None);
-        assert_eq!(user_for(&OsString::from_vec(vec![0x80])), None);
+        assert_eq!(
+            identity_for(OsStr::new(name)),
+            Some(ContainerIdentity { uid, gid })
+        );
+        assert_eq!(identity_for(OsStr::new("not-configured")), None);
+        assert_eq!(identity_for(&OsString::from_vec(vec![0x80])), None);
     }
 
     #[test]
@@ -220,7 +276,7 @@ mod tests {
         let names = allowed_container_names();
 
         assert!(!names.is_empty());
-        assert!(usage.contains("journalctl -u nerdctl-<container>.service"));
+        assert!(usage.contains("journalctl -u container-<container>.service"));
         for name in names {
             assert!(usage.contains(name), "usage missing container {name}");
         }

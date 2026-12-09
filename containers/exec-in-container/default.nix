@@ -1,7 +1,8 @@
 {
   lib,
-  nerdctl,
   rustPlatform,
+  systemd,
+  util-linux,
 
   allowedContainers,
 }:
@@ -14,16 +15,15 @@ rustPlatform.buildRustPackage {
   cargoLock.lockFile = ./Cargo.lock;
 
   env = {
-    NERDCTL_PATH = lib.getExe nerdctl;
-    CONTAINERD_ADDRESS = "/run/containerd/containerd.sock";
-    CONTAINERD_NAMESPACE = "default";
+    SYSTEMCTL_PATH = lib.getExe' systemd "systemctl";
+    NSENTER_PATH = lib.getExe' util-linux "nsenter";
     ALLOWED_CONTAINERS = lib.concatStringsSep "\n" (
-      lib.mapAttrsToList (name: uid: "${name}\t${toString uid}:5000") allowedContainers
+      lib.mapAttrsToList (name: uid: "${name}\t${toString uid}\t5000") allowedContainers
     );
   };
 
   meta = {
-    description = "Run commands as fixed users in configured nerdctl containers";
+    description = "Run commands as fixed users inside configured serverone container namespaces";
     license = lib.licenses.mit;
     mainProgram = "exec-in-container";
     platforms = lib.platforms.linux;
