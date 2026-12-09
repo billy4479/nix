@@ -16,4 +16,4 @@ Option schemas, types, and assertions live in [`services/module.nix`](../service
 
 - Default-deny nftables hooks (`polpetta-raw-firewall.service`) block unsolicited routed and same-bridge traffic to service container IPs unless matched by a declared `raw` port, nginx -> `web.port`, or `web.integrationClients`.
 - Canonical web domains default to `<name>.polpetta.online` (single-label hosts under `polpetta.online`). Static sites (`polpetta.online` apex, `qr.polpetta.online`) live under `sites/` and are wired directly in nginx.
-- Both `serverone` and `vps-proxy` import `services/services/`, so host-specific options (sops secrets, sysctls, firewall) in service files must be gated with `lib.mkIf (options ? nerdctl-containers)`.
+- Both `serverone` and `vps-proxy` import `services/services/`, so host-specific options (sops secrets, sysctls, firewall) in service files must be gated with `lib.mkIf ((options.polpetta or { }) ? containers)`.
