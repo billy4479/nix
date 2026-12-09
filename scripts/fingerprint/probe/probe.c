@@ -137,15 +137,6 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     return 2;
   }
   puts("firmware=GF_ITE_EC_20066");
-  if (capture) {
-    /* OEM _QucikCheckMCU sends SetDriverState(1) (0x97, {1, 1}) after version.
-     */
-    if (sensor_send(fd, QUERY_DRIVER_STATE_ON, counter++, 0) != 0) {
-      puts("result=driver_state_failed");
-      return 1;
-    }
-    sensor_pause(10);
-  }
   if (identify || calibration || configured) {
     result = query(fd, NULL, QUERY_CHIP_ID, counter++, &reply);
     if (result != 0 || reply.length != 4) {
@@ -162,7 +153,7 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
       puts("result=unexpected_chip_stop");
       return 2;
     }
-    result = query(fd, NULL, QUERY_OTP, counter, &reply);
+    result = query(fd, NULL, QUERY_OTP, counter++, &reply);
     printf("otp_ack=%s\notp_length=%zu\n", reply.ack ? "yes" : "no",
            reply.length);
     if (result != 0 || reply.length != OTP_SIZE) {
@@ -179,8 +170,9 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
       return 0;
     }
     uint8_t packet[CONFIG_PACKET_SIZE];
-    /* Reserve the first counter for the session cleanup before upload. */
-    if (!sensor_configuration(reply.data, counter + 1, packet)) {
+    /* Reserve two counters for session cleanup and SetDriverState(1) before
+     * upload. */
+    if (!sensor_configuration(reply.data, counter + 2, packet)) {
       puts("result=otp_calibration_integrity_failed");
       return 2;
     }
@@ -191,6 +183,11 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
       return 1;
     }
     sensor_pause(100);
+    if (sensor_send(fd, QUERY_DRIVER_STATE_ON, counter++, 0) != 0) {
+      puts("result=driver_state_failed");
+      return 1;
+    }
+    sensor_pause(10);
     counter++;
     if (sensor_write_fragment(fd, packet, sizeof(packet)) != 0) {
       puts("result=configuration_transfer_failed");
@@ -210,6 +207,13 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     puts("result=configuration_accepted");
   }
   if (hello_only || handshake) {
+    if (capture && !configured) {
+      if (sensor_send(fd, QUERY_DRIVER_STATE_ON, counter++, 0) != 0) {
+        puts("result=driver_state_failed");
+        return 1;
+      }
+      sensor_pause(10);
+    }
     sensor_pause(100);
     result = query(fd, raw, QUERY_TLS_START, counter++, &reply);
     printf("tls_start_ack=%s\n", reply.ack ? "yes" : "no");
