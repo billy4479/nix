@@ -49,7 +49,15 @@ bool sensor_configuration(const uint8_t otp[OTP_SIZE], uint16_t counter,
   write_le16(profile + 123, dac[1]);                    /* register 0236 */
   write_le16(profile + 127, dac[2]);                    /* register 0238 */
   write_le16(profile + 131, dac[3]);                    /* register 023a */
-  profile[176] = delta;                                 /* register 0082 */
+  if (otp[27]) {
+    /* OEM ChicagoHU_check_and_parse_otp (0x02b59e): 2-bit TMR fdtOffset. */
+    uint8_t a = otp[27] & 3, b = (uint8_t)(~otp[27] >> 2) & 3,
+            c = (otp[27] >> 4) & 3;
+    uint8_t fdt_offset = (a == c || a == b) ? a : (c == b ? c : 0);
+    if (fdt_offset)
+      profile[155] = fdt_offset + 4; /* register 0056 low byte */
+  }
+  profile[176] = delta; /* register 0082 */
   uint16_t sum = 0xa5a5;
   for (size_t i = 0; i < 222; i += 2)
     sum += profile[i] | (uint16_t)profile[i + 1] << 8;
