@@ -1,6 +1,6 @@
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp5120/gxfp5120-proto.c
---- a/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:52:23.438854440 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 12:52:39.357905291 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 15:55:26.252202190 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120-proto.c	2026-12-09 15:55:40.364254850 +0000
 @@ -7,6 +7,7 @@
  #include "goodix_sift.h"
  
@@ -356,7 +356,38 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      if (d->ae_tls != 1) {
          g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
                       "sensor did not mount (tls=0)");
-@@ -826,8 +926,11 @@
+@@ -338,15 +438,23 @@
+ gx_dev_ensure_mounted (GxDev *d, GError **error)
+ {
+     uint8_t fr[16];
+-    char hx[40];
+-    size_t fl;
++    uint8_t acc[512];
++    size_t accn = 0;
++    size_t fl = build_ae_frame (fr);
++    double t0;
+ 
+-    fl = build_ae_frame (fr);
+-    for (size_t k = 0; k < fl; k++)
+-        sprintf (hx + 2 * k, "%02x", fr[k]);
+-    hx[2 * fl] = 0;
+     d->ae_tls = -1;
+-    send_cmd (d, hx, 8);
++    if (gx_ec_write_milan (&d->ec, fr, fl) >= 0) {
++        t0 = gx_now_s ();
++        g_usleep (5000);
++        while (d->ae_tls < 0 && (gx_now_s () - t0) < 0.15) {
++            if (drain_read (d, acc, &accn, sizeof (acc)) < 0)
++                break;
++            if (d->ae_tls >= 0)
++                break;
++            g_usleep (10000);
++        }
++    }
+ 
+     if (d->ae_tls == 1) {
+         if (d->tls.have_keys) {
+@@ -826,8 +934,11 @@
          d->spi_path = g_strdup (env);
      else if (spidev_override && *spidev_override)
          d->spi_path = g_strdup (spidev_override);
@@ -370,7 +401,7 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      env = g_getenv ("GXFP5120_GPIOCHIP");
      d->gpio_path = g_strdup (env && *env ? env : "/dev/gpiochip0");
      env = g_getenv ("GXFP5120_GPIO_LINE");
-@@ -845,13 +948,19 @@
+@@ -845,13 +956,19 @@
          return FALSE;
      d->ec_open = TRUE;
  
@@ -394,8 +425,8 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120-proto.c b/libfprint/drivers/gxfp
      /* Windows takes a session-start (no finger) capture before any press;
       * best-effort here - a failure must not block device open */
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.c b/libfprint/drivers/gxfp5120/gxfp5120.c
---- a/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:52:23.438854440 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 12:52:23.442854452 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 15:55:26.252202190 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120.c	2026-12-09 15:55:26.257202209 +0000
 @@ -597,9 +597,9 @@
    else if (udev_spi && *udev_spi)
      spi = udev_spi;
@@ -409,8 +440,8 @@ diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.c b/libfprint/drivers/gxfp5120/g
        self->spidev_path = g_strdup (spi);
        fpi_device_probe_complete (dev, "gxfp5120-spi", NULL, NULL);
 diff -ruN a/libfprint/drivers/gxfp5120/gxfp5120.h b/libfprint/drivers/gxfp5120/gxfp5120.h
---- a/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:52:23.437854436 +0000
-+++ b/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 12:52:23.442854452 +0000
+--- a/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 15:55:26.252202190 +0000
++++ b/libfprint/drivers/gxfp5120/gxfp5120.h	2026-12-09 15:55:26.257202209 +0000
 @@ -34,6 +34,17 @@
  #define GX_NOFINGER_MIN 1200.0
  #define GX_ENROLL_MIN_MATCH 10 /* logging bar for stage-vs-prior-view scores (not enforced) */
