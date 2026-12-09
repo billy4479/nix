@@ -48,6 +48,10 @@ in
 
       auto-optimise-store = true;
       warn-dirty = false;
+      # Determinate Nix sets always-allow-substitutes = true by default, which
+      # makes Nix query every substituter for trivial allowSubstitutes = false
+      # derivations (systemd units, /etc entries, hm_* files).
+      always-allow-substitutes = false;
     };
   };
 }
