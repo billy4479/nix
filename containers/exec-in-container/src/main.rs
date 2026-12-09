@@ -47,7 +47,7 @@ fn usage_text() -> String {
          Runs <command> inside a serverone sandboxed container as its configured container user.\n\
          Stdin is forwarded without a TTY (non-interactive). For logs, use:\n\
          \n\
-           journalctl -u container-<container>.service\n\
+           journalctl -u <container>.service\n\
          \n\
          Allowed containers: {}\n",
         allowed_container_names().join(", ")
@@ -67,7 +67,7 @@ fn identity_for(container: &OsStr) -> Option<ContainerIdentity> {
 }
 
 fn resolve_main_pid(container: &str) -> Result<u32, String> {
-    let unit = format!("container-{container}.service");
+    let unit = format!("{container}.service");
     let output = Command::new(SYSTEMCTL)
         .env_clear()
         .args(["show", "--property=MainPID", "--value", &unit])
@@ -276,7 +276,7 @@ mod tests {
         let names = allowed_container_names();
 
         assert!(!names.is_empty());
-        assert!(usage.contains("journalctl -u container-<container>.service"));
+        assert!(usage.contains("journalctl -u <container>.service"));
         for name in names {
             assert!(usage.contains(name), "usage missing container {name}");
         }

@@ -22,7 +22,7 @@ in
         OIDC_CLIENT_ID=${config.sops.placeholder.url-shortener-oauth-client-id}
         OIDC_CLIENT_SECRET=${config.sops.placeholder.url-shortener-oauth-client-secret}
       '';
-    restartUnits = [ "container-${name}.service" ];
+    restartUnits = [ "${name}.service" ];
   };
 
   polpetta.services.${name} = {

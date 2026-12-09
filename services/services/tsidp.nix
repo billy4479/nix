@@ -20,7 +20,7 @@ in
       ''
         TS_AUTHKEY=${config.sops.placeholder.tsidp-authkey}
       '';
-    restartUnits = [ "container-${name}.service" ];
+    restartUnits = [ "${name}.service" ];
   };
 
   polpetta.services.${name} = {

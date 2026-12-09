@@ -88,7 +88,7 @@ in
     polpetta.volumeDatasetPlan = byPath;
     systemd.services = lib.mkMerge [
       # Run ZFS mount guards and dataset provisioning in the host mount
-      # namespace (container-<name>.service uses PrivateMounts=yes).
+      # namespace (<name>.service uses PrivateMounts=yes).
       (lib.mapAttrs' (
         name: rs:
         lib.nameValuePair "data-mounts-${name}" (
@@ -111,7 +111,7 @@ in
       ) refs)
       (lib.mapAttrs' (
         name: rs:
-        lib.nameValuePair "container-${name}" (
+        lib.nameValuePair name (
           lib.mkIf (rs != [ ]) {
             after = [ "data-mounts-${name}.service" ];
             requires = [ "data-mounts-${name}.service" ];

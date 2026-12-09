@@ -12,7 +12,7 @@ let
 in
 {
   sops.secrets.searxng-env = lib.mkIf ((options.polpetta or { }) ? containers) {
-    restartUnits = [ "container-searxng.service" ];
+    restartUnits = [ "searxng.service" ];
   };
 
   polpetta.services.${name} = {

@@ -15,7 +15,7 @@ let
         paths = container.environmentFiles ++ map (volume: volume.hostPath) container.volumes;
       in
       map (secret: {
-        unit = "container-${name}.service";
+        unit = "${name}.service";
         restarts = secret.restartUnits;
       }) (lib.filter (secret: lib.elem secret.path paths) rendered)
     ) serverone.polpetta.containers
@@ -57,10 +57,7 @@ assert lib.assertMsg (failedAssertions == [ ]) (
   lib.concatMapStringsSep "\n" (a: a.message) failedAssertions
 );
 assert lib.assertMsg (lib.all
-  (
-    name:
-    lib.elem "polpetta-raw-firewall.service" serverone.systemd.services."container-${name}".requires
-  )
+  (name: lib.elem "polpetta-raw-firewall.service" serverone.systemd.services.${name}.requires)
   (builtins.attrNames serverone.polpetta.containers)
 ) "Every container service must require polpetta-raw-firewall.service";
 assert lib.all (exporter: exporter.listenAddress == "127.0.0.1") localExporters;

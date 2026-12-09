@@ -98,9 +98,9 @@ pkgs.testers.runNixOSTest {
 
   testScript = ''
     machine.wait_for_unit("all-containers.target")
-    machine.wait_for_unit("container-web.service")
-    machine.wait_for_unit("container-app.service")
-    machine.wait_for_unit("container-dev.service")
+    machine.wait_for_unit("web.service")
+    machine.wait_for_unit("app.service")
+    machine.wait_for_unit("dev.service")
 
     # 1. CAP_NET_BIND_SERVICE + bridge IP + declarative nftables DNAT (localhost)
     machine.wait_until_succeeds("curl -fsS http://10.0.1.10:80/ >/dev/null")

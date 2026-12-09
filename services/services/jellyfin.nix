@@ -62,7 +62,7 @@ in
   # cheap and self-healing; version bumps land in a fresh directory while
   # the old one stays for reference.
   systemd.services = lib.mkIf ((options.polpetta or { }) ? containers) {
-    "container-jellyfin".preStart =
+    jellyfin.preStart =
       lib.mkAfter # sh
         ''
           plugdir=${baseSSDDir}/config/plugins/SSO-Auth/${ssoAuthPlugin.version}

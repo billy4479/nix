@@ -30,7 +30,7 @@ in
 
   # Repair existing web keys before nginx starts, including lineages issued
   # before the certbot deploy hook was installed. Do not grant group-wide access.
-  systemd.services.container-nginx.preStart = lib.mkBefore (
+  systemd.services.nginx.preStart = lib.mkBefore (
     # sh
     ''
       for lineage in ${domain} agent-preview.${domain}; do

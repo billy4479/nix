@@ -71,7 +71,7 @@ in
     owner = "container-${toString config.polpetta.containers.${name}.uid}";
     group = "containers";
     mode = "0400";
-    restartUnits = [ "container-${name}.service" ];
+    restartUnits = [ "${name}.service" ];
     # toml
     content = ''
       db_path = "/game-server-runner/game-server-runner.db"
@@ -94,7 +94,7 @@ in
   sops.templates."game-server-runner-env".restartUnits =
     lib.mkIf ((options.polpetta or { }) ? containers)
       [
-        "container-${name}.service"
+        "${name}.service"
       ];
 
   polpetta.services.${name} = {

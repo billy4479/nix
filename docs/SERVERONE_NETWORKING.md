@@ -37,7 +37,7 @@ try to fix this by flushing all firewall tables: a reboot clears old in-kernel
 state and lets each service install its own rules again.
 
 After boot, inspect `nft list ruleset`, `ip rule`, `ip route show table 51820`,
-and `systemctl list-units 'container-*' 'netns-*'`. Check LAN and tailnet name
+and `systemctl list-units --all 'netns-*'` and `systemctl list-dependencies all-containers.target`. Check LAN and tailnet name
 resolution and ingress, a published TCP and UDP port, tailnet subnet and
 IPv4/IPv6 exit-node connectivity, public edge return traffic, and that
 qBittorrent in VPS mode cannot fall back to the LAN when WireGuard is unavailable.

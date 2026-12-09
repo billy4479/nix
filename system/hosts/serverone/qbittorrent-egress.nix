@@ -7,7 +7,7 @@
 { pkgs, lib, ... }:
 let
   unit = "qbittorrent-egress.service";
-  container = "container-qbittorrent.service";
+  container = "qbittorrent.service";
   homeFlag = "/run/torrent-egress-home";
   qbtRule = "priority 10001 from ${qbtIp}/32 table ${toString wgTable}";
   table = "ip qbittorrent_egress";
@@ -127,7 +127,7 @@ in
         nft destroy table ${table}
       '';
   };
-  systemd.services.container-qbittorrent = {
+  systemd.services.qbittorrent = {
     after = [ unit ];
     bindsTo = [ unit ];
     partOf = [ unit ];

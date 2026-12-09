@@ -51,7 +51,7 @@ in
         SESSION_SECRET=${config.sops.placeholder.radicale-session-secret}
         CREDENTIAL_KEY=${config.sops.placeholder.radicale-credential-key}
       '';
-    restartUnits = [ "container-${name}.service" ];
+    restartUnits = [ "${name}.service" ];
   };
 
   polpetta.services.${name} = {

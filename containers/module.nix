@@ -220,9 +220,7 @@ let
       inferredDependencies =
         lib.optional (name != "bind9" && bind9Dns != "" && cfg.dns == bind9Dns) "bind9"
         ++ lib.optional (name != "nginx" && cfg.useNginx && containers ? nginx) "nginx";
-      dependencies = map (x: "container-${x}.service") (
-        lib.unique (cfg.dependsOn ++ inferredDependencies)
-      );
+      dependencies = map (x: "${x}.service") (lib.unique (cfg.dependsOn ++ inferredDependencies));
       hasDevices = cfg.devices != [ ];
     in
     {
@@ -273,7 +271,7 @@ let
           '';
       };
 
-      systemd.services."container-${name}" = {
+      systemd.services.${name} = {
         description = "Sandboxed service ${name}";
         after = [
           "network-online.target"

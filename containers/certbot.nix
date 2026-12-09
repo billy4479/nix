@@ -30,7 +30,7 @@ in
   sops.secrets.cloudflare-dns-token = {
     owner = "container-${toString config.polpetta.containers.${name}.uid}";
     group = config.users.users.containers.group;
-    restartUnits = [ "container-certbot.service" ];
+    restartUnits = [ "certbot.service" ];
   };
 
   # Accepted only by the dedicated forced-command upload account on the VPS.
@@ -103,12 +103,12 @@ in
       };
 
       requires = [
-        "container-certbot.service"
-        "container-nginx.service"
+        "certbot.service"
+        "nginx.service"
       ];
       after = [
-        "container-certbot.service"
-        "container-nginx.service"
+        "certbot.service"
+        "nginx.service"
       ];
     };
   };

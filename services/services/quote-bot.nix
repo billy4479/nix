@@ -37,7 +37,7 @@ in
   );
 
   sops.templates."quote-bot-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
-    "container-${name}.service"
+    "${name}.service"
   ];
 
   polpetta.services.${name} = {

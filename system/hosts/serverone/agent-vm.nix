@@ -157,7 +157,7 @@ in
       NoNewPrivileges = true;
     };
   };
-  systemd.services.container-t3code = {
+  systemd.services.t3code = {
     wants = [ "agent-vm.socket" ];
     after = [ "agent-vm.socket" ];
   };

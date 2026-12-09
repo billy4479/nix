@@ -193,10 +193,10 @@ in
   systemd.services.postgresql-backup = lib.mkIf ((options.polpetta or { }) ? containers) {
     description = "Dump all PostgreSQL databases to HDD backup storage";
     after = [
-      "container-${name}.service"
+      "${name}.service"
       "zfs-mount.service"
     ];
-    requires = [ "container-${name}.service" ];
+    requires = [ "${name}.service" ];
     path = with pkgs; [
       coreutils
       findutils
@@ -247,7 +247,7 @@ in
     };
   };
 
-  systemd.services."container-${name}" = lib.mkIf ((options.polpetta or { }) ? containers) {
+  systemd.services.${name} = lib.mkIf ((options.polpetta or { }) ? containers) {
     postStart = # sh
       ''
         missing_container_attempts=0
@@ -255,7 +255,7 @@ in
           --host=/tmp \
           --username=postgres \
           --dbname=postgres; do
-          pid=$(${lib.getExe' pkgs.systemd "systemctl"} show -p MainPID --value container-${name}.service 2>/dev/null || echo 0)
+          pid=$(${lib.getExe' pkgs.systemd "systemctl"} show -p MainPID --value ${name}.service 2>/dev/null || echo 0)
           if [ -n "$pid" ] && [ "$pid" -gt 1 ] && kill -0 "$pid" 2>/dev/null; then
             missing_container_attempts=0
           else

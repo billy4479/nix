@@ -35,7 +35,7 @@ in
   );
 
   sops.templates."headplane-env".restartUnits = lib.mkIf ((options.polpetta or { }) ? containers) [
-    "container-headplane.service"
+    "headplane.service"
   ];
 
   polpetta.services.headplane = {

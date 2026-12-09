@@ -10,7 +10,7 @@ let
 in
 {
   sops.secrets.calendar-proxy-env = lib.mkIf ((options.polpetta or { }) ? containers) {
-    restartUnits = [ "container-calendar-proxy.service" ];
+    restartUnits = [ "calendar-proxy.service" ];
   };
 
   polpetta.services.${name} = {

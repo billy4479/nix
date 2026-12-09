@@ -590,12 +590,12 @@ in
           { targets = [ "127.0.0.1:8080" ]; }
         ];
         # Extract the container name from systemd's cgroup path
-        # (/all-containers.slice/container-<name>.service) into the `container`
+        # (/all-containers.slice/<name>.service) into the `container`
         # label expected by Grafana dashboards and alerts.
         metric_relabel_configs = [
           {
             source_labels = [ "id" ];
-            regex = "/all-containers\\.slice/container-(.+)\\.service";
+            regex = "/all-containers\\.slice/(.+)\\.service";
             target_label = "container";
             replacement = "$1";
           }

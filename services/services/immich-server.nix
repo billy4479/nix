@@ -20,7 +20,7 @@ in
       ''
         DB_PASSWORD=${config.sops.placeholder.immich-db-password}
       '';
-    restartUnits = [ "container-${name}.service" ];
+    restartUnits = [ "${name}.service" ];
   };
 
   polpetta.services.${name} = {

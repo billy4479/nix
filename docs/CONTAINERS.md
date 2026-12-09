@@ -4,7 +4,7 @@ User-facing services are defined via `polpetta.services` ([`SERVICES.md`](SERVIC
 
 ## Conventions and rationale
 
-- **Runtime:** Native hardened systemd units (`container-<name>.service` in `all-containers.slice`) launched by [`containers/container-run`](../containers/container-run/default.nix) inside each unit's private mount namespace and network namespace (`netns-<name>.service`). No `containerd`, `nix-snapshotter`, `nerdctl`, or CNI daemon is used.
+- **Runtime:** Native hardened systemd units (`<name>.service` in `all-containers.slice`) launched by [`containers/container-run`](../containers/container-run/default.nix) inside each unit's private mount namespace and network namespace (`netns-<name>.service`). No `containerd`, `nix-snapshotter`, `nerdctl`, or CNI daemon is used.
 - **IPs and IDs:** `10.0.1.<id>` (`id` in `2..255`) attached to the host `containers0` bridge (`10.0.1.1/24`). IDs `2..127` are used for DNS-exposed containers, `128..255` for internal/plumbing containers. ID `131` (`10.0.1.131`) stays reserved for the retired frp compatibility entry.
 - **Rootfs and `/nix/store`:** Each service starts from a `buildEnv` root ([`image-root.nix`](../containers/image-root.nix)) mounted as an ephemeral `overlayfs` (remounted read-only when `readOnlyRootfs = true`). By default, only the service's own `closureInfo` paths are bind-mounted read-only into `/nix/store`. Prefer referencing the executable directly in `entrypoint` over copying it into `copyToRoot`; keep `copyToRoot` for tools needed on `PATH` (e.g. `certbot`, `psql`) or fixed filesystem layouts. `/bin/sh`, CA certs, coreutils, and `/etc/{passwd,group,nsswitch.conf,hosts}` are included automatically.
 - **Privileges & limits:** All capabilities are dropped and `no-new-privileges` is enabled by default. Use the dedicated module options (`capabilities`, `readOnlyRootfs`, `memory`, `cpus`, `pidsLimit`, `nofileLimit`, `shmSize`, `devices`, `netSysctls`, `tmpfs`). `/tmp` defaults to a 128MB tmpfs (counts toward `memory`); raise it when an app buffers large files (e.g. nginx `proxy_temp_path`).
@@ -24,5 +24,5 @@ nix build .#nginx-config && cat result/nginx.conf result/vhosts.conf
 sudo exec-in-container <name> <command> [args...]
 
 # View container logs on serverone
-journalctl -u container-<name>.service
+journalctl -u <name>.service
 ```

@@ -174,7 +174,7 @@ in
       owner = "container-${toString uid}";
       group = "containers";
       mode = "0400";
-      restartUnits = [ "container-t3code.service" ];
+      restartUnits = [ "t3code.service" ];
     };
   };
 
