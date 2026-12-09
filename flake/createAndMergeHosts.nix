@@ -74,22 +74,24 @@ let
             nixpkgs.pkgs = pkgs;
           }
         ]
-        ++ lib.optionals (!specialArgs.extraConfig.standaloneHomeManager) [
-          inputs.home-manager.nixosModules.home-manager
-          {
-            home-manager = {
-              useGlobalPkgs = true;
-              useUserPackages = true;
-              extraSpecialArgs = specialArgs;
-              users.${user.username}.imports = defaultHomeManagerModules;
-            };
-          }
-        ]
+        ++
+          lib.optionals (!specialArgs.extraConfig.minimal && !specialArgs.extraConfig.standaloneHomeManager)
+            [
+              inputs.home-manager.nixosModules.home-manager
+              {
+                home-manager = {
+                  useGlobalPkgs = true;
+                  useUserPackages = true;
+                  extraSpecialArgs = specialArgs;
+                  users.${user.username}.imports = defaultHomeManagerModules;
+                };
+              }
+            ]
         ++ extraSystemModules;
       };
 
       homeConfigurations =
-        if specialArgs.extraConfig.standaloneHomeManager then
+        if !specialArgs.extraConfig.minimal && specialArgs.extraConfig.standaloneHomeManager then
           {
             "${user.username}@${hostname}" = inputs.home-manager.lib.homeManagerConfiguration {
               inherit pkgs;

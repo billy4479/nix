@@ -11,6 +11,7 @@ let
     bluetooth = true;
     games = false;
     isServer = false;
+    minimal = false;
     standaloneHomeManager = true;
     rotateMonitor = false; # only for computerone
     hasCuda = false;
@@ -74,6 +75,7 @@ createAndMergeHosts defaultOptions [
     hostname = "vps-proxy";
     args = {
       isServer = true;
+      minimal = true;
       standaloneHomeManager = false;
       bluetooth = false;
     };

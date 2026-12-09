@@ -8,6 +8,7 @@
 {
   imports = [
     ./hardware-configuration.nix
+    ./minimal.nix
     ./sni-demux.nix
     ./derper-stun.nix
     ./derper-derp.nix
@@ -52,7 +53,7 @@
         isNormalUser = true;
         uid = 1000;
 
-        shell = pkgs.zsh;
+        shell = pkgs.bashInteractive;
 
         hashedPasswordFile = config.sops.secrets.user_password.path;
         openssh.authorizedKeys.keys = [
@@ -63,7 +64,6 @@
 
         extraGroups = [
           "wheel"
-          "networkmanager"
         ];
       };
     };
@@ -72,6 +72,4 @@
   networking = {
     hostName = "vps-proxy";
   };
-
-  documentation.nixos.enable = false;
 }
