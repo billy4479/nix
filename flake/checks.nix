@@ -41,6 +41,7 @@
       hosts.nixosConfigurations.serverone.config.services.prometheus.exporters.blackbox.configFile;
   };
   derp-certificates = pkgs.callPackage ../services/derp-certificates/test.nix { };
+  containers-runtime = import ../tests/containers-runtime.nix { inherit pkgs; };
   agent-containers = import ../services/pi/test.nix { inherit pkgs; };
   t3-skills =
     let

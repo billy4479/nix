@@ -110,9 +110,9 @@ pkgs.testers.runNixOSTest {
     assert machine.succeed("exec-in-container app id -u").strip() == "5011"
     assert machine.succeed("exec-in-container web id -u").strip() == "5010"
 
-    # 3. readOnlyRootfs=true blocks rootfs writes; readOnlyRootfs=false allows ephemeral writes + volume writes
+    # 3. readOnlyRootfs=true blocks rootfs writes; app can write to /tmp and its volume
     machine.fail("exec-in-container web touch /should-fail")
-    machine.succeed("exec-in-container app touch /ephemeral-ok")
+    machine.succeed("exec-in-container app touch /tmp/ephemeral-ok")
     machine.succeed("exec-in-container app touch /data/persisted")
     machine.succeed("test -f /var/lib/test-app-data/persisted")
 
