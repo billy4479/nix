@@ -205,6 +205,22 @@ in
   programs = {
     less.enable = false;
     nano.enable = false;
+    tmux = {
+      enable = true;
+      historyLimit = 10000;
+      keyMode = "vi";
+      shortcut = "b";
+      extraConfig = # tmux
+        ''
+          set -g mouse on
+        '';
+    };
+    bash.interactiveShellInit = # sh
+      ''
+        if [[ -n "$SSH_CONNECTION" && -z "$TMUX" && -t 0 ]]; then
+          exec tmux new-session -A -s ssh
+        fi
+      '';
   };
 
   security.polkit.enable = false;
