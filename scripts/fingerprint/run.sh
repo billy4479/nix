@@ -124,10 +124,12 @@ trap 'finish' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 snapshot >"$work/before"
-if [[ ${probe_args[0]:-} == --compare-configured ]]; then
-  printf 'Applying the locally calibrated sensor configuration once before comparison.\n'
+if [[ ${probe_args[0]:-} == --compare-configured || ${probe_args[0]:-} == --preview ]]; then
+  printf 'Applying the locally calibrated sensor configuration once before capture.\n'
 fi
-if [[ ${probe_args[0]:-} == --compare || ${probe_args[0]:-} == --compare-configured ]]; then
+if [[ ${probe_args[0]:-} == --preview ]]; then
+  printf 'Captures one touched and one untouched frame and saves private 80x61 PGM previews.\n'
+elif [[ ${probe_args[0]:-} == --compare || ${probe_args[0]:-} == --compare-configured ]]; then
   printf 'Choose two different fingers, A and B. The probe alternates them for eight captures, followed by one untouched scan. No pixels saved.\n'
 elif [[ ${probe_args[0]:-} == --capture-one ]]; then
   printf 'Rest a finger on the sensor now and keep it still until the probe ends. No pixels saved.\n'
@@ -145,7 +147,7 @@ elif [[ ${probe_args[0]:-} == --calibration ]]; then
 else
   printf 'Fixed firmware/key readback only. Sensitive replies go into a private archive.\n'
 fi
-if [[ ${probe_args[0]:-} != --capture-one && ${probe_args[0]:-} != --compare && ${probe_args[0]:-} != --compare-configured ]]; then
+if [[ ${probe_args[0]:-} != --capture-one && ${probe_args[0]:-} != --compare && ${probe_args[0]:-} != --compare-configured && ${probe_args[0]:-} != --preview ]]; then
   printf 'No userspace GPIO requests, resets, scans, or key/config writes.\n'
 fi
 if [[ ! -d /sys/module/spidev ]]; then loaded_spidev=1; fi
@@ -175,7 +177,7 @@ set +e
   cd "$work" || exit 1
   limit=15
   timeout_args=(--signal=TERM --kill-after=2)
-  if [[ ${probe_args[0]:-} == --compare || ${probe_args[0]:-} == --compare-configured ]]; then
+  if [[ ${probe_args[0]:-} == --compare || ${probe_args[0]:-} == --compare-configured || ${probe_args[0]:-} == --preview ]]; then
     limit=120
     timeout_args+=(--foreground)
   fi
