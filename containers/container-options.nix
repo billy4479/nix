@@ -1,6 +1,6 @@
 { lib }:
 lib.types.submodule (
-  { name, config, ... }:
+  { config, ... }:
   {
     options = {
       id = lib.mkOption {
@@ -20,7 +20,7 @@ lib.types.submodule (
         default = config.environment.USER or "container-${toString config.uid}";
         defaultText = lib.literalExpression ''environment.USER or "container-''${toString uid}"'';
         description = ''
-          Name of the configured UID in the image's passwd file. Its home and
+          Name of the configured UID in the container's passwd file. Its home and
           shell follow environment.HOME and environment.SHELL, defaulting to
           /var/empty and /bin/sh. This does not change the runtime UID or GID.
         '';
@@ -30,16 +30,10 @@ lib.types.submodule (
         type = lib.types.listOf lib.types.package;
         default = [ ];
         description = ''
-          Additional packages and filesystem trees to copy into the image root.
-          A shell, CA certificates, coreutils, Tini and identity/NSS files are
+          Additional packages and filesystem trees to expose in the container root.
+          A shell, CA certificates, coreutils, and identity/NSS/hosts files are
           included automatically.
         '';
-      };
-
-      labels = lib.mkOption {
-        type = lib.types.attrsOf lib.types.str;
-        default = { };
-        description = "Container labels.";
       };
 
       useNginx = lib.mkOption {
@@ -48,25 +42,19 @@ lib.types.submodule (
         description = "Whether this container is served through the nginx reverse proxy.";
       };
 
-      extraOptions = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ ];
-        description = "Extra flags for nerdctl run.";
-      };
-
       capabilities = lib.mkOption {
         type = lib.types.listOf (lib.types.strMatching "CAP_[A-Z0-9_]+");
         default = [ ];
-        description = "Linux capabilities to add after dropping the default capability set.";
+        description = "Linux capabilities to retain after dropping the default capability set.";
       };
 
       memory = lib.mkOption {
         type = lib.types.nullOr (lib.types.strMatching "[1-9][0-9]*[bkmgBKMG]?");
         default = null;
         description = ''
-          Hard memory limit for the container, passed to nerdctl
-          `--memory` (e.g. "8g"). Processes exceeding it are OOM killed.
-          tmpfs mounts count towards this limit.
+          Hard memory limit for the container, mapped to systemd MemoryMax
+          (e.g. "8g"). Processes exceeding it are OOM killed. tmpfs mounts
+          count towards this limit.
         '';
       };
 
@@ -76,8 +64,49 @@ lib.types.submodule (
         );
         default = null;
         description = ''
-          Number of CPUs the container may use, passed to nerdctl
-          `--cpus` (e.g. 4 or 1.5).
+          Number of CPUs the container may use, mapped to systemd CPUQuota
+          (e.g. 4 -> 400%, 1.5 -> 150%).
+        '';
+      };
+
+      pidsLimit = lib.mkOption {
+        type = lib.types.nullOr lib.types.ints.positive;
+        default = null;
+        description = "Maximum number of tasks/PIDs allowed in the container (systemd TasksMax).";
+      };
+
+      nofileLimit = lib.mkOption {
+        type = lib.types.nullOr lib.types.ints.positive;
+        default = null;
+        description = "Open file descriptor limit for the container (systemd LimitNOFILE).";
+      };
+
+      shmSize = lib.mkOption {
+        type = lib.types.strMatching "[1-9][0-9]*[bkmgBKMG]?";
+        default = "64m";
+        description = "Size of the private /dev/shm tmpfs mount inside the container.";
+      };
+
+      devices = lib.mkOption {
+        type = lib.types.listOf (lib.types.strMatching "/dev/.+");
+        default = [ ];
+        description = "Host device paths (e.g. /dev/dri) to expose inside the container.";
+      };
+
+      netSysctls = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.either lib.types.str lib.types.int);
+        default = { };
+        description = "Network sysctls applied inside the container's network namespace before startup.";
+      };
+
+      hostNixDaemon = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Expose the host /nix/store read-only and the host nix-daemon socket
+          inside the container (with NIX_REMOTE=daemon) instead of mounting only
+          this container's closure. Intended for trusted admin dev environments
+          such as t3code.
         '';
       };
 
@@ -110,24 +139,22 @@ lib.types.submodule (
           }
         );
         default = [ ];
-        description = "List of volumes to mount.";
+        description = "List of volumes to bind-mount.";
       };
 
       dns = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = "10.0.1.11";
-        description = "DNS server for the container.";
+        description = "DNS server written to /etc/resolv.conf inside the container.";
       };
 
       tmpfs = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [ "/tmp:size=128m" ];
         description = ''
-          List of tmpfs mounts. tmpfs lives in RAM and counts towards the
-          container's memory usage, so /tmp is capped by default: several
-          applications (jackett's updater, byparr's solve artifacts) never
-          clean up their own temporary files. Raise it per-container when
-          an application legitimately needs more.
+          List of tmpfs mounts (path or path:options). tmpfs lives in RAM and
+          counts towards the container's memory usage, so /tmp is capped by
+          default.
         '';
       };
 
@@ -146,7 +173,7 @@ lib.types.submodule (
       readOnlyRootfs = lib.mkOption {
         type = lib.types.bool;
         default = false;
-        description = "Whether to mount the container's root filesystem read-only (passed to nerdctl --read-only).";
+        description = "Whether to remount the container's root filesystem read-only after setup.";
       };
 
       environment = lib.mkOption {
@@ -158,19 +185,19 @@ lib.types.submodule (
       environmentFiles = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [ ];
-        description = "Files containing environment variables.";
+        description = "Files containing environment variables (systemd EnvironmentFile).";
       };
 
       ports = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
+        type = lib.types.listOf (lib.types.strMatching "[0-9]+:[0-9]+/(tcp|udp)");
         default = [ ];
-        description = "Port mappings.";
+        description = "Host port publications in '<hostPort>:<containerPort>/<proto>' format.";
       };
 
       cmd = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [ ];
-        description = "Runtime arguments appended to the image entrypoint.";
+        description = "Runtime arguments appended to the entrypoint.";
       };
 
       workingDirectory = lib.mkOption {
@@ -179,44 +206,9 @@ lib.types.submodule (
         description = "Working directory for the container process.";
       };
 
-      privateNixStore = lib.mkOption {
-        description = "Private Nix store mounted at /nix inside the container.";
-        default = { };
-        type = lib.types.submodule {
-          options = {
-            enable = lib.mkEnableOption "a private Nix store for this container";
-            hostPath = lib.mkOption {
-              type = lib.types.nullOr lib.types.str;
-              default = null;
-              description = "Host directory containing the private Nix root.";
-            };
-            isCache = lib.mkOption {
-              type = lib.types.bool;
-              default = true;
-              description = "Whether this private Nix root can be rebuilt and excluded from snapshots and backups. Set to false to treat it as persistent data.";
-            };
-            seedPackages = lib.mkOption {
-              type = lib.types.listOf lib.types.package;
-              default = [ ];
-              description = "Packages copied into and rooted in the private store before startup.";
-            };
-            wipeAboveGib = lib.mkOption {
-              type = lib.types.nullOr lib.types.ints.positive;
-              default = null;
-              description = ''
-                Destructive opt-in: wipe the whole private store before startup
-                when its registered NAR sizes exceed this many GiB. Only seed
-                closures are restored; other rooted environments are lost.
-                Disabled by default. Prefer regular garbage collection.
-              '';
-            };
-          };
-        };
-      };
-
       entrypoint = lib.mkOption {
         type = lib.types.nonEmptyListOf (lib.types.coercedTo lib.types.package toString lib.types.str);
-        description = "Application executable and fixed arguments; the image automatically prepends tini --.";
+        description = "Application executable and fixed arguments.";
       };
 
       dependsOn = lib.mkOption {
@@ -228,27 +220,21 @@ lib.types.submodule (
       stopTimeout = lib.mkOption {
         type = lib.types.nullOr lib.types.ints.positive;
         default = null;
-        description = "Seconds before nerdctl sends kill to container.";
+        description = "Seconds before systemd sends SIGKILL when stopping the container.";
       };
 
       startTimeout = lib.mkOption {
         type = lib.types.nullOr lib.types.ints.positive;
         default = null;
-        description = ''
-          Seconds before the unit's start job (preStart included) times out;
-          null keeps systemd's 90s default. Raise it when preStart
-          legitimately moves large amounts of data, e.g. seeding a private
-          Nix store after a deploy.
-        '';
+        description = "Seconds before the unit's start job times out; null keeps systemd's 90s default.";
       };
 
       extraPreStart = lib.mkOption {
         type = lib.types.lines;
         default = "";
         description = ''
-          Extra shell lines appended to the unit's preStart, after the
-          image is loaded and before the container starts (runs as root on
-          the host).
+          Extra shell lines appended to the unit's preStart before the container
+          starts (runs as root on the host).
         '';
       };
     };

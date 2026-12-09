@@ -20,7 +20,7 @@ let
         # nginx access to web keys; the separate DERP key is not needed by it.
         case "$RENEWED_LINEAGE" in
           */${domain}|*/agent-preview.${domain})
-            setfacl --set u::rw-,u:${toString config.nerdctl-containers.nginx.uid}:r--,g::---,m::r--,o::--- "$RENEWED_LINEAGE/privkey.pem"
+            setfacl --set u::rw-,u:${toString config.polpetta.containers.nginx.uid}:r--,g::---,m::r--,o::--- "$RENEWED_LINEAGE/privkey.pem"
             ;;
         esac
       '';
@@ -28,9 +28,9 @@ let
 in
 {
   sops.secrets.cloudflare-dns-token = {
-    owner = "container-${toString config.nerdctl-containers.${name}.uid}";
+    owner = "container-${toString config.polpetta.containers.${name}.uid}";
     group = config.users.users.containers.group;
-    restartUnits = [ "nerdctl-certbot.service" ];
+    restartUnits = [ "container-certbot.service" ];
   };
 
   # Accepted only by the dedicated forced-command upload account on the VPS.
@@ -51,10 +51,10 @@ in
       path = [ pkgs.openssh ];
       script = # sh
         ''
-          # Unit ordering does not imply that nerdctl has finished creating the
-          # container. Wait for actual exec readiness, with a bounded retry.
+          # Wait for the container's namespaces to be ready, with a bounded retry.
+          execInContainer=${lib.getExe config.system.build.execInContainer}
           for attempt in $(seq 1 60); do
-            if ${lib.getExe pkgs.nerdctl} exec certbot certbot --version >/dev/null 2>&1; then
+            if "$execInContainer" certbot certbot --version >/dev/null 2>&1; then
               break
             fi
             if [ "$attempt" = 60 ]; then
@@ -66,18 +66,18 @@ in
 
           # A separate lineage prevents the public VPS from holding the web
           # wildcard key. Existing lineages and their keys are left untouched.
-          ${lib.getExe pkgs.nerdctl} exec certbot certbot certonly \
+          "$execInContainer" certbot certbot certonly \
             --non-interactive --agree-tos --register-unsafely-without-email \
             --keep-until-expiring --cert-name ${derpHostname} -d ${derpHostname} \
             --dns-cloudflare-propagation-seconds 60 \
             --dns-cloudflare --dns-cloudflare-credentials /cloudflare.ini
 
-          ${lib.getExe pkgs.nerdctl} exec certbot certbot -v renew \
+          "$execInContainer" certbot certbot -v renew \
             --dns-cloudflare-propagation-seconds 60 \
             --dns-cloudflare \
             --dns-cloudflare-credentials /cloudflare.ini
 
-          ${lib.getExe pkgs.nerdctl} exec nginx ${lib.getExe pkgs.nginx} -s reload
+          "$execInContainer" nginx ${lib.getExe pkgs.nginx} -s reload
 
           # Push one bounded bundle over the pinned SSH connection. The receiver
           # compares certificate AND key, validates them, and publishes atomically.
@@ -103,19 +103,19 @@ in
       };
 
       requires = [
-        "nerdctl-certbot.service"
-        "nerdctl-nginx.service"
+        "container-certbot.service"
+        "container-nginx.service"
       ];
       after = [
-        "nerdctl-certbot.service"
-        "nerdctl-nginx.service"
+        "container-certbot.service"
+        "container-nginx.service"
       ];
     };
   };
 
-  nerdctl-containers.${name} = {
+  polpetta.containers.${name} = {
     inherit id;
-    # The renewal timer invokes certbot by name through nerdctl exec.
+    # The renewal timer invokes certbot by name through exec-in-container.
     copyToRoot = [
       (pkgs.certbot.withPlugins (plugins: [ plugins.certbot-dns-cloudflare ]))
       nginxKeyAccess
