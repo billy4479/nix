@@ -29,6 +29,9 @@ static void accept(struct readback_parser *p, uint8_t command,
   case QUERY_TLS_START:
     expected = 0xd0;
     break;
+  case QUERY_TLS_READY:
+    expected = 0xd4;
+    break;
   case QUERY_CONFIGURATION:
     expected = 0x90;
     break;

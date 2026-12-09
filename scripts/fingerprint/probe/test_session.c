@@ -64,12 +64,20 @@ long sensor_milliseconds(void) {
   assert(clock_gettime(CLOCK_MONOTONIC, &ts) == 0);
   return ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
-void sensor_pause(long milliseconds) { (void)milliseconds; }
+static unsigned int slow_pauses;
+void sensor_pause(long milliseconds) {
+  if (milliseconds >= 60)
+    slow_pauses++;
+}
 int main(int argc, char **argv) {
   assert(argc == 2);
   int fd = atoi(argv[1]);
   uint8_t hello[252];
   size_t n = peer_record(fd, hello, sizeof(hello));
   assert(n >= 5);
-  return gxfp_session(fd, hello, n, false, false, 3);
+  int ret = gxfp_session(fd, hello, n, false, false, 3);
+  /* OEM ITE EC timing: 60 ms pause after ServerHello, CCS, and Finished. */
+  if (ret == 0)
+    assert(slow_pauses >= 3);
+  return ret;
 }

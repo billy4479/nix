@@ -37,6 +37,15 @@ size_t sensor_query_packet(enum sensor_query query, uint16_t counter,
     length = 5;
     payload[3] = 4;
     break;
+  case QUERY_DRIVER_STATE_ON:
+  case QUERY_DRIVER_STATE_OFF:
+    /* OEM SetDriverState (0x5ec50): cmd0=9, cmd1=3, no-ACK -> 0x97.
+     * Byte 0 is driver state (1=Install, 0=Remove), byte 1 is 1 (win spi). */
+    command = 0x97;
+    length = 2;
+    payload[0] = query == QUERY_DRIVER_STATE_ON ? 1 : 0;
+    payload[1] = 1;
+    break;
   case QUERY_HASH:
   case QUERY_WRAPPED: {
     command = 0xe4;
@@ -64,7 +73,9 @@ size_t sensor_query_packet(enum sensor_query query, uint16_t counter,
   /* The reference GXFP5120 D1 frame instead checksums the literal opcode. */
   uint8_t checksum = 0xaa -
                      ((query == QUERY_TLS_START || query == QUERY_TLS_END ||
-                       query == QUERY_TLS_STATE)
+                       query == QUERY_TLS_STATE ||
+                       query == QUERY_DRIVER_STATE_ON ||
+                       query == QUERY_DRIVER_STATE_OFF)
                           ? command
                           : (command & 0xfe)) -
                      packet[9];

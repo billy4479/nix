@@ -33,6 +33,7 @@ struct link {
   uint8_t input[IMAGE_RECORD];
   size_t length, consumed;
   unsigned int sent, received;
+  bool ccs_sent;
 };
 
 static int load_key(uint8_t key[32]) {
@@ -85,7 +86,13 @@ static int send_tls(void *ctx, const unsigned char *buf, size_t length) {
   if (sensor_write_fragment(io->fd, frame, (n + 11) & ~(size_t)3) != 0)
     return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
   io->sent++;
-  sensor_pause(15);
+  /* OEM SendTLSPackage (0x5ebbb) sleeps 60 ms on ITE EC (product 1) after
+   * ServerHello (state 3) and ChangeCipherSpec/Finished (state 13). */
+  bool slow = (buf[0] == 0x16 && n >= 6 && buf[5] == 2) || buf[0] == 0x14 ||
+              (io->ccs_sent && buf[0] == 0x16);
+  if (buf[0] == 0x14)
+    io->ccs_sent = true;
+  sensor_pause(slow ? 60 : 15);
   return (int)n;
 }
 
@@ -276,10 +283,32 @@ static int collect_image(struct link *io, int irq, bool *plain) {
   return expected && io->length == expected ? 0 : -1;
 }
 
-/* The host can verify Finished before the firmware has enabled image TLS.
- * Query the firmware using the reference live timestamp and literal checksum.
- */
-static int report_tls_state(struct link *io) {
+/* Send OEM UnlockTls (0xD4, 0x20c58) and wait up to 200 ms for its B0 ACK. */
+static int send_unlock_tls(struct link *io, bool *acked) {
+  *acked = false;
+  if (sensor_send(io->fd, QUERY_TLS_READY, io->counter++, 0) != 0)
+    return -1;
+  struct readback_parser reply = {.query = QUERY_TLS_READY};
+  sensor_pause(5);
+  for (unsigned int i = 0; i < 20; i++) {
+    uint8_t status[4], window[256];
+    if (sensor_read_mailbox(io->fd, status, window) != 0)
+      return -1;
+    reply.used = 0;
+    if (readback_feed(&reply, window, sizeof(window)) != 0)
+      return -1;
+    if (reply.ack) {
+      *acked = true;
+      return 0;
+    }
+    sensor_pause(10);
+  }
+  return 0;
+}
+
+/* Query MCU state (0xAF) once and copy the 20-byte reply if valid. */
+static int query_mcu_state(struct link *io, uint8_t state[20], bool *got) {
+  *got = false;
   long start = sensor_milliseconds();
   if (start < 0 ||
       sensor_send(io->fd, QUERY_TLS_STATE, io->counter++, (uint16_t)start) != 0)
@@ -294,18 +323,14 @@ static int report_tls_state(struct link *io) {
     if (readback_feed(&reply, window, sizeof(window)) != 0)
       return -1;
     if (reply.done && reply.length == 20) {
-      printf("capture_mcu_tls=%s\n", reply.data[1] & 2 ? "on" : "off");
-      /* gfspi.dll GetMcuState uses this flag to decide whether capture
-       * should reconnect when either side reports a broken TLS session. */
-      printf("capture_mcu_tls_flag=%s\n",
-             reply.data[9] & 0x20 ? "set" : "clear");
+      memcpy(state, reply.data, 20);
+      *got = true;
       return 0;
     }
     if (reply.done)
       break;
     sensor_pause(10);
   }
-  puts("capture_mcu_tls=no_valid_reply");
   return 0;
 }
 
@@ -339,17 +364,45 @@ static void report_plain_image(const uint8_t bytes[IMAGE_BODY]) {
 }
 
 static int prepare_capture(struct link *io) {
-  /* The reference driver follows Finished with D4 before using the sensor. */
-  if (sensor_send(io->fd, QUERY_TLS_READY, io->counter++, 0) != 0) {
+  /* OEM _TlsInitAndHandShake (0x2346f..0x237b4): wait 20 ms after Finished,
+   * send 0xD4 (UnlockTls) with ACK, then poll GetMcuState up to 3 times. */
+  sensor_pause(20);
+  bool acked = false;
+  if (send_unlock_tls(io, &acked) != 0) {
     puts("result=capture_session_setup_failed");
     return -1;
   }
-  sensor_pause(100);
-  if (report_tls_state(io) != 0) {
-    puts("result=capture_state_query_failed");
-    return -1;
+  printf("capture_unlock_ack=%s\n", acked ? "yes" : "no");
+  uint8_t state[20] = {0};
+  bool got = false;
+  for (unsigned int attempt = 0; attempt < 3; attempt++) {
+    sensor_pause(20);
+    if (query_mcu_state(io, state, &got) != 0) {
+      puts("result=capture_state_query_failed");
+      return -1;
+    }
+    if (got && (state[1] & 2))
+      break;
   }
-  sensor_pause(100);
+  if (!got) {
+    puts("capture_mcu_tls=no_valid_reply");
+  } else {
+    printf("capture_mcu_version=%u\ncapture_mcu_pov=%s\ncapture_mcu_tls=%s\n"
+           "capture_mcu_tls_locked=%s\ncapture_mcu_tls_flag=%s\n",
+           state[0], state[1] & 1 ? "valid" : "invalid",
+           state[1] & 2 ? "on" : "off", state[1] & 8 ? "yes" : "no",
+           state[9] & 0x20 ? "set" : "clear");
+    if (state[1] & 8) {
+      /* OEM 0x2375b: mcu is still locked, unlock it. */
+      sensor_pause(10);
+      if (send_unlock_tls(io, &acked) != 0) {
+        puts("result=capture_session_setup_failed");
+        return -1;
+      }
+      printf("capture_reunlock_ack=%s\n", acked ? "yes" : "no");
+    }
+  }
+  sensor_pause(20);
   return 0;
 }
 
@@ -537,10 +590,14 @@ int gxfp_session(int fd, const uint8_t *hello, size_t length, bool capture,
     }
   }
   if (capture) {
-    int cleanup = sensor_send(fd, QUERY_TLS_END, io.counter, 0);
+    int cleanup = sensor_send(fd, QUERY_TLS_END, io.counter++, 0);
     printf("tls_cleanup_sent=%s\n", cleanup == 0 ? "yes" : "no");
+    int driver_off = sensor_send(fd, QUERY_DRIVER_STATE_OFF, io.counter++, 0);
+    printf("driver_state_off_sent=%s\n", driver_off == 0 ? "yes" : "no");
     if (!ret && cleanup != 0)
       ret = cleanup;
+    if (!ret && driver_off != 0)
+      ret = driver_off;
   }
   mbedtls_ssl_free(&tls);
   mbedtls_ssl_config_free(&config);

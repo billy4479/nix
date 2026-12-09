@@ -137,6 +137,15 @@ static int run(int fd, FILE *raw, bool hash_only, bool hello_only,
     return 2;
   }
   puts("firmware=GF_ITE_EC_20066");
+  if (capture) {
+    /* OEM _QucikCheckMCU sends SetDriverState(1) (0x97, {1, 1}) after version.
+     */
+    if (sensor_send(fd, QUERY_DRIVER_STATE_ON, counter++, 0) != 0) {
+      puts("result=driver_state_failed");
+      return 1;
+    }
+    sensor_pause(10);
+  }
   if (identify || calibration || configured) {
     result = query(fd, NULL, QUERY_CHIP_ID, counter++, &reply);
     if (result != 0 || reply.length != 4) {

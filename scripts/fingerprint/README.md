@@ -18,10 +18,13 @@ Guarded diagnostic probe for the Goodix `GXFP5120` SPI fingerprint reader on `po
 
 ## Where to Resume
 
-1. **Test calibrated sensor configuration (`--compare-configured`):**
-   The last change relaxed the `0x90` configuration completion check to match the OEM dispatcher (accepting any nonempty reply whose first byte is `0x01`, rather than requiring length 1). Build the bundle and run `sudo ~/fingerprint-probe/run.sh --compare-configured` on `portatilo` to see whether applying the OTP-calibrated chip `2504` profile fixes same-finger vs different-finger separation.
-2. **Investigate TLS image framing (`B0` vs `C0`):**
-   Determine why the MCU keeps its TLS-connected state clear after host `Finished` + `D4`, causing images to be sent in plaintext `C0` envelopes instead of encrypted `B0` TLS application records.
+1. **Test calibrated sensor configuration and OEM TLS fixes (`--compare-configured`):**
+   Static inspection of `gfspi.dll` 1.1.17.140 (`ACPI\GXFP5120`, product 1 / ITE EC) found four concrete differences now implemented in the probe:
+   - **ITE EC TLS pacing (`SendTLSPackage` `0x5ebbb`):** `gfspi.dll` sleeps 60 ms (not 15 ms) after `ServerHello`, `ChangeCipherSpec`, and `Finished` on ITE EC.
+   - **Post-handshake `0xD4` ACK + `GetMcuState` loop (`_TlsInitAndHandShake` `0x2346f`):** `gfspi.dll` waits 20 ms after `Finished`, sends `0xD4` (`UnlockTls`) and waits for its `0xB0` ACK, polls `GetMcuState` (`0xAF`) up to 3 times for `isTlsConnected`, and re-sends `0xD4` if `isLocked` (`state[1] & 8`) stays set.
+   - **Driver state notification (`SetDriverState` `0x5ec50`):** `gfspi.dll` sends `0x97` (`{1, 1}` on init, `{0, 1}` on remove) right after `GetFirmwareVersion`.
+   - **7th OTP patch (`ChicagoHU_check_and_parse_otp` `0x02b59e`):** chip `2504` also patches register `0x0056` low byte (`profile[155] = fdtOffset + 4`) from `otp[27]` using 2-bit triple-modular redundancy.
+   Build the bundle and run `sudo ~/fingerprint-probe/run.sh --compare-configured` on `portatilo` to test whether `capture_mcu_tls` turns `on` (enabling encrypted `B0` image frames) and whether the calibrated chip `2504` profile fixes same-finger vs different-finger separation.
 
 ## Safety Rules
 

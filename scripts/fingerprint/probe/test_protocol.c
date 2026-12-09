@@ -51,6 +51,31 @@ int main(void) {
   assert(sensor_query_packet(QUERY_OTP, 1, 0, packet) == sizeof(otp));
   assert(!memcmp(packet, otp, sizeof(otp)));
 
+  /* OEM SetDriverState (0x97) for Install ({1, 1}) and Remove ({0, 1}),
+   * plus UnlockTls (0xD4) packet and B0 ACK matching. */
+  {
+    const uint8_t drv_on[] = {0xcc, 0xf2, 1, 0, 0xa0, 6,    0, 0xa6,
+                              0x97, 3,    0, 1, 1,    0x0e, 0, 0};
+    const uint8_t drv_off[] = {0xcc, 0xf2, 2, 0, 0xa0, 6,    0, 0xa6,
+                               0x97, 3,    0, 0, 1,    0x0f, 0, 0};
+    const uint8_t unlock[] = {0xcc, 0xf2, 3, 0, 0xa0, 6,    0, 0xa6,
+                              0xd4, 3,    0, 0, 0,    0xd3, 0, 0};
+    assert(sensor_query_packet(QUERY_DRIVER_STATE_ON, 1, 0, packet) ==
+           sizeof(drv_on));
+    assert(!memcmp(packet, drv_on, sizeof(drv_on)));
+    assert(sensor_query_packet(QUERY_DRIVER_STATE_OFF, 2, 0, packet) ==
+           sizeof(drv_off));
+    assert(!memcmp(packet, drv_off, sizeof(drv_off)));
+    assert(sensor_query_packet(QUERY_TLS_READY, 3, 0, packet) ==
+           sizeof(unlock));
+    assert(!memcmp(packet, unlock, sizeof(unlock)));
+    uint8_t record[16];
+    const uint8_t ack[] = {0xd4, 1};
+    size_t n = frame(record, 0xb0, ack, sizeof(ack));
+    struct readback_parser p = {.query = QUERY_TLS_READY};
+    assert(readback_feed(&p, record, n) == 0 && p.ack && !p.done);
+  }
+
   /* OEM register read, with a stale reply followed by the fresh ACK/data. */
   {
     const uint8_t chip_id[] = {0xcc, 0xf2, 1, 0, 0xa0, 9, 0,    0xa9, 0x82, 6,
