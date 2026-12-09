@@ -93,6 +93,19 @@
     CPUQuota = "400%";
   };
 
+  # Include the CUDA binary cache on serverone's nix-daemon so hostNixDaemon
+  # containers (t3code) can substitute CUDA packages without enabling
+  # cudaSupport across serverone's own pkgs.
+  nix.settings =
+    let
+      baseCaches = import ../../../flake/caches.nix { };
+      cudaCaches = import ../../../flake/caches.nix { cudaSupport = true; };
+    in
+    {
+      substituters = lib.subtractLists baseCaches.substituters cudaCaches.substituters;
+      trusted-public-keys = lib.subtractLists baseCaches.trusted-public-keys cudaCaches.trusted-public-keys;
+    };
+
   systemd.services.tailscale-ethtool = {
     description = "Configure NIC offloads for Tailscale subnet routing";
     wantedBy = [ "multi-user.target" ];

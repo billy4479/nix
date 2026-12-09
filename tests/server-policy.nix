@@ -84,6 +84,15 @@ assert lib.assertMsg (
 assert lib.assertMsg (
   serverone.polpetta.services.t3code.web.probe.path == "/.well-known/t3/environment"
 ) "t3code must probe /.well-known/t3/environment";
+assert lib.assertMsg (
+  let
+    allCaches = import ../flake/caches.nix { cudaSupport = true; };
+  in
+  lib.all (url: lib.elem url serverone.nix.settings.substituters) allCaches.substituters
+  && lib.all (
+    key: lib.elem key serverone.nix.settings.trusted-public-keys
+  ) allCaches.trusted-public-keys
+) "serverone nix-daemon must enable all caches including CUDA for hostNixDaemon containers";
 assert lib.assertMsg
   (lib.elem "derper-derp-cert-sync.service" vps.systemd.services.derper-derp.after)
   "derper-derp must start after derper-derp-cert-sync";
