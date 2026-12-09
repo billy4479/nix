@@ -8,6 +8,12 @@
 let
   yamlFormat = pkgs.formats.yaml { };
 
+  alertmanagerTelegramTemplate = pkgs.writeText "alertmanager-telegram.tmpl" (
+    builtins.replaceStrings [ "@domain@" "@timeZone@" ] [ domain config.time.timeZone ] (
+      builtins.readFile ./alertmanager-telegram.tmpl
+    )
+  );
+
   # Always connect to the public VPS IP, not a split-DNS container address.
   # Pin both Host and SNI so TLS and routing are checked end to end.
   edgeTargets = [
@@ -144,8 +150,8 @@ let
             for = "3m";
             labels.severity = "critical";
             annotations = {
-              summary = "Local node_exporter {{ $labels.instance }} is unreachable";
-              description = "node_exporter has been unreachable for more than 3 minutes.";
+              summary = "node_exporter on {{ or $labels.host $labels.instance }} is unreachable";
+              description = "Local node_exporter ({{ $labels.instance }}) has been unreachable for more than 3 minutes.";
             };
           }
           {
@@ -153,28 +159,40 @@ let
             expr = "up == 0";
             for = "5m";
             labels.severity = "warning";
-            annotations.summary = "Monitoring target {{ $labels.instance }} cannot be scraped";
+            annotations = {
+              summary = "Monitoring target {{ $labels.job }} ({{ or $labels.host $labels.instance }}) cannot be scraped";
+              description = "Prometheus has been unable to scrape {{ $labels.job }} at {{ $labels.instance }} for more than 5 minutes.";
+            };
           }
           {
             alert = "PublicEndpointDown";
             expr = "probe_success{job=\"blackbox-edge\"} == 0";
             for = "3m";
             labels.severity = "critical";
-            annotations.summary = "Public endpoint {{ $labels.service }} is unreachable";
+            annotations = {
+              summary = "Public endpoint {{ $labels.service }} is unreachable";
+              description = "The edge probe for {{ $labels.service }} ({{ $labels.instance }}) has been failing for more than 3 minutes.";
+            };
           }
           {
             alert = "CertificateRenewalOverdue";
             expr = "time() - certbot_renew_last_success_seconds > 36 * 3600 or absent(certbot_renew_last_success_seconds)";
             for = "1h";
             labels.severity = "warning";
-            annotations.summary = "Certificate renewal and DERP certificate upload have not completed recently";
+            annotations = {
+              summary = "Certificate renewal and DERP certificate upload have not completed recently";
+              description = "No successful certificate renewal has been recorded in the last 36 hours.";
+            };
           }
           {
             alert = "PostgresqlBackupOverdue";
             expr = "time() - postgresql_backup_last_success_seconds > 36 * 3600 or absent(postgresql_backup_last_success_seconds)";
             for = "1h";
             labels.severity = "warning";
-            annotations.summary = "PostgreSQL logical backup has not completed recently";
+            annotations = {
+              summary = "PostgreSQL logical backup has not completed recently";
+              description = "No successful PostgreSQL backup has been recorded in the last 36 hours.";
+            };
           }
           {
             alert = "SystemdUnitFailed";
@@ -182,7 +200,7 @@ let
             for = "5m";
             labels.severity = "warning";
             annotations = {
-              summary = "Systemd unit {{ $labels.name }} failed on {{ $labels.instance }}";
+              summary = "Systemd unit {{ $labels.name }} failed on {{ or $labels.host $labels.instance }}";
               description = "The unit has been in the failed state for more than 5 minutes.";
             };
           }
@@ -192,8 +210,8 @@ let
             for = "10m";
             labels.severity = "warning";
             annotations = {
-              summary = "/boot on {{ $labels.instance }} is above 80% usage";
-              description = "/boot on {{ $labels.instance }} is using {{ $value | humanizePercentage }} of its capacity.";
+              summary = "/boot on {{ or $labels.host $labels.instance }} is above 80% usage";
+              description = "/boot on {{ or $labels.host $labels.instance }} is using {{ $value | humanizePercentage }} of its capacity.";
             };
           }
           {
@@ -202,8 +220,8 @@ let
             for = "10m";
             labels.severity = "critical";
             annotations = {
-              summary = "/boot on {{ $labels.instance }} is above 90% usage";
-              description = "/boot on {{ $labels.instance }} is using {{ $value | humanizePercentage }} of its capacity.";
+              summary = "/boot on {{ or $labels.host $labels.instance }} is above 90% usage";
+              description = "/boot on {{ or $labels.host $labels.instance }} is using {{ $value | humanizePercentage }} of its capacity.";
             };
           }
           {
@@ -211,8 +229,8 @@ let
             expr = "increase(node_vmstat_oom_kill[5m]) > 0";
             labels.severity = "warning";
             annotations = {
-              summary = "OOM killer terminated a process on {{ $labels.instance }}";
-              description = "The kernel OOM killer ran on {{ $labels.instance }} within the last 5 minutes.";
+              summary = "OOM killer terminated a process on {{ or $labels.host $labels.instance }}";
+              description = "The kernel OOM killer ran on {{ or $labels.host $labels.instance }} within the last 5 minutes.";
             };
           }
         ];
@@ -280,7 +298,7 @@ let
             labels.severity = "critical";
             annotations = {
               summary = "ZFS pool {{ $labels.pool }} reports data errors";
-              description = "`zpool status` reports permanent errors on pool {{ $labels.pool }}.";
+              description = "zpool status reports permanent errors on pool {{ $labels.pool }}.";
             };
           }
           {
@@ -359,7 +377,7 @@ let
             for = "1h";
             labels.severity = "warning";
             annotations = {
-              summary = "Certificate for {{ $labels.instance }} expires in less than 14 days";
+              summary = "Certificate for {{ or $labels.service $labels.instance }} expires in less than 14 days";
               description = "The certificate served by {{ $labels.instance }} expires in {{ $value | humanizeDuration }}.";
             };
           }
@@ -560,7 +578,10 @@ in
       {
         job_name = "node";
         static_configs = [
-          { targets = [ "127.0.0.1:9100" ]; }
+          {
+            targets = [ "127.0.0.1:9100" ];
+            labels.host = "serverone";
+          }
         ];
       }
       {
@@ -655,7 +676,10 @@ in
           module = [ "https_internal" ];
         };
         static_configs = [
-          { targets = [ "https://10.0.1.6/health" ]; }
+          {
+            targets = [ "https://10.0.1.6/health" ];
+            labels.service = "jellyfin.${domain}";
+          }
         ];
         relabel_configs = blackboxRelabelConfigs;
       }
@@ -697,12 +721,17 @@ in
           group_interval: 5m
           repeat_interval: 4h
 
+        templates:
+          - "${alertmanagerTelegramTemplate}"
+
         receivers:
           - name: telegram
             telegram_configs:
               - bot_token: "$TELEGRAM_BOT_TOKEN"
                 chat_id: $TELEGRAM_CHAT_ID
                 send_resolved: true
+                parse_mode: HTML
+                message: '{{ template "telegram.message" . }}'
       '';
   };
 

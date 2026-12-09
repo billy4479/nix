@@ -39,6 +39,8 @@
     scrapeConfigs = hosts.nixosConfigurations.serverone.config.services.prometheus.scrapeConfigs;
     blackboxConfig =
       hosts.nixosConfigurations.serverone.config.services.prometheus.exporters.blackbox.configFile;
+    alertmanagerConfig =
+      hosts.nixosConfigurations.serverone.config.services.prometheus.alertmanager.configText;
   };
   derp-certificates = pkgs.callPackage ../services/derp-certificates/test.nix { };
   containers-runtime = import ../tests/containers-runtime.nix { inherit pkgs; };

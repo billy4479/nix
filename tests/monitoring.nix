@@ -4,9 +4,11 @@
   ruleFiles,
   scrapeConfigs,
   blackboxConfig,
+  alertmanagerConfig,
 }:
 let
   scrapes = pkgs.writeText "monitoring-scrapes.json" (builtins.toJSON scrapeConfigs);
+  alertmanagerConfigFile = pkgs.writeText "alertmanager.yml" alertmanagerConfig;
   tests = (pkgs.formats.yaml { }).generate "monitoring-rule-tests.yml" {
     rule_files = map toString ruleFiles;
     evaluation_interval = "1m";
@@ -68,7 +70,10 @@ let
                   instance = "https://87.106.25.93/health";
                   severity = "critical";
                 };
-                exp_annotations.summary = "Public endpoint public-edge is unreachable";
+                exp_annotations = {
+                  summary = "Public endpoint public-edge is unreachable";
+                  description = "The edge probe for public-edge (https://87.106.25.93/health) has been failing for more than 3 minutes.";
+                };
               }
             ];
           }
@@ -94,7 +99,10 @@ let
                   instance = "https://87.106.25.93/derp/probe";
                   severity = "critical";
                 };
-                exp_annotations.summary = "Public endpoint public-derp is unreachable";
+                exp_annotations = {
+                  summary = "Public endpoint public-derp is unreachable";
+                  description = "The edge probe for public-derp (https://87.106.25.93/derp/probe) has been failing for more than 3 minutes.";
+                };
               }
             ];
           }
@@ -131,7 +139,10 @@ let
             exp_alerts = [
               {
                 exp_labels.severity = "warning";
-                exp_annotations.summary = "Certificate renewal and DERP certificate upload have not completed recently";
+                exp_annotations = {
+                  summary = "Certificate renewal and DERP certificate upload have not completed recently";
+                  description = "No successful certificate renewal has been recorded in the last 36 hours.";
+                };
               }
             ];
           }
@@ -163,7 +174,10 @@ let
             exp_alerts = [
               {
                 exp_labels.severity = "warning";
-                exp_annotations.summary = "Certificate renewal and DERP certificate upload have not completed recently";
+                exp_annotations = {
+                  summary = "Certificate renewal and DERP certificate upload have not completed recently";
+                  description = "No successful certificate renewal has been recorded in the last 36 hours.";
+                };
               }
             ];
           }
@@ -184,7 +198,10 @@ let
             exp_alerts = [
               {
                 exp_labels.severity = "warning";
-                exp_annotations.summary = "PostgreSQL logical backup has not completed recently";
+                exp_annotations = {
+                  summary = "PostgreSQL logical backup has not completed recently";
+                  description = "No successful PostgreSQL backup has been recorded in the last 36 hours.";
+                };
               }
             ];
           }
@@ -216,7 +233,10 @@ let
             exp_alerts = [
               {
                 exp_labels.severity = "warning";
-                exp_annotations.summary = "PostgreSQL logical backup has not completed recently";
+                exp_annotations = {
+                  summary = "PostgreSQL logical backup has not completed recently";
+                  description = "No successful PostgreSQL backup has been recorded in the last 36 hours.";
+                };
               }
             ];
           }
@@ -284,11 +304,11 @@ let
         interval = "1m";
         input_series = [
           {
-            series = ''node_filesystem_size_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100"}'';
+            series = ''node_filesystem_size_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100",host="serverone"}'';
             values = "100x15";
           }
           {
-            series = ''node_filesystem_avail_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100"}'';
+            series = ''node_filesystem_avail_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100",host="serverone"}'';
             values = "15x15";
           }
         ];
@@ -302,11 +322,12 @@ let
                   mountpoint = "/boot";
                   fstype = "vfat";
                   instance = "127.0.0.1:9100";
+                  host = "serverone";
                   severity = "warning";
                 };
                 exp_annotations = {
-                  summary = "/boot on 127.0.0.1:9100 is above 80% usage";
-                  description = "/boot on 127.0.0.1:9100 is using 85% of its capacity.";
+                  summary = "/boot on serverone is above 80% usage";
+                  description = "/boot on serverone is using 85% of its capacity.";
                 };
               }
             ];
@@ -322,11 +343,11 @@ let
         interval = "1m";
         input_series = [
           {
-            series = ''node_filesystem_size_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100"}'';
+            series = ''node_filesystem_size_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100",host="serverone"}'';
             values = "100x15";
           }
           {
-            series = ''node_filesystem_avail_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100"}'';
+            series = ''node_filesystem_avail_bytes{mountpoint="/boot",fstype="vfat",instance="127.0.0.1:9100",host="serverone"}'';
             values = "5x15";
           }
         ];
@@ -340,11 +361,12 @@ let
                   mountpoint = "/boot";
                   fstype = "vfat";
                   instance = "127.0.0.1:9100";
+                  host = "serverone";
                   severity = "critical";
                 };
                 exp_annotations = {
-                  summary = "/boot on 127.0.0.1:9100 is above 90% usage";
-                  description = "/boot on 127.0.0.1:9100 is using 95% of its capacity.";
+                  summary = "/boot on serverone is above 90% usage";
+                  description = "/boot on serverone is using 95% of its capacity.";
                 };
               }
             ];
@@ -355,7 +377,7 @@ let
         interval = "1m";
         input_series = [
           {
-            series = ''node_vmstat_oom_kill{instance="127.0.0.1:9100"}'';
+            series = ''node_vmstat_oom_kill{instance="127.0.0.1:9100",host="serverone"}'';
             values = "0 0 1 1 1";
           }
         ];
@@ -367,11 +389,12 @@ let
               {
                 exp_labels = {
                   instance = "127.0.0.1:9100";
+                  host = "serverone";
                   severity = "warning";
                 };
                 exp_annotations = {
-                  summary = "OOM killer terminated a process on 127.0.0.1:9100";
-                  description = "The kernel OOM killer ran on 127.0.0.1:9100 within the last 5 minutes.";
+                  summary = "OOM killer terminated a process on serverone";
+                  description = "The kernel OOM killer ran on serverone within the last 5 minutes.";
                 };
               }
             ];
@@ -421,7 +444,7 @@ let
                   severity = "warning";
                 };
                 exp_annotations = {
-                  summary = "Certificate for https://87.106.25.93/derp/probe expires in less than 14 days";
+                  summary = "Certificate for public-derp expires in less than 14 days";
                   description = "The certificate served by https://87.106.25.93/derp/probe expires in 9d 22h 55m 0s.";
                 };
               }
@@ -436,13 +459,16 @@ pkgs.runCommand "monitoring-alert-regression-test"
   {
     nativeBuildInputs = [
       pkgs.prometheus.cli
+      pkgs.prometheus-alertmanager
       (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
     ];
+    TZDIR = "${pkgs.tzdata}/share/zoneinfo";
   }
   # sh
   ''
     promtool check rules ${pkgs.lib.escapeShellArgs (map toString ruleFiles)}
     promtool test rules ${tests}
     python ${./edge-probes.py} ${scrapes} ${blackboxConfig} ${domain}
+    python ${./alertmanager-telegram.py} ${alertmanagerConfigFile} ${domain}
     touch "$out"
   ''

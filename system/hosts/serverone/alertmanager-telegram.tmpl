@@ -1,0 +1,29 @@
+{{ define "telegram.message" -}}
+{{- if gt (len .Alerts.Firing) 0 -}}
+{{- $sev := .CommonLabels.severity -}}
+{{- if eq $sev "critical" }}🔴 <b>CRITICAL</b>{{ else if eq $sev "warning" }}🟡 <b>WARNING</b>{{ else }}🟠 <b>FIRING</b>{{ end -}}
+{{- with .CommonLabels.alertname }} · <b>{{ . }}</b>{{ end -}}
+{{- if gt (len .Alerts.Firing) 1 }} ({{ len .Alerts.Firing }}){{ end }}
+{{- range .Alerts.Firing }}
+
+<b>{{ or .Annotations.summary .Labels.alertname "Alert" }}</b>
+{{- with .Annotations.description }}
+{{ . }}{{- end }}
+<i>Since {{ (.StartsAt | tz "@timeZone@").Format "Jan 02 15:04 MST" }}</i>
+{{- end }}
+{{- end -}}
+{{- if and (gt (len .Alerts.Firing) 0) (gt (len .Alerts.Resolved) 0) }}
+
+{{ end -}}
+{{- if gt (len .Alerts.Resolved) 0 -}}
+✅ <b>RESOLVED</b>{{- with .CommonLabels.alertname }} · <b>{{ . }}</b>{{ end -}}
+{{- if gt (len .Alerts.Resolved) 1 }} ({{ len .Alerts.Resolved }}){{ end }}
+{{- range .Alerts.Resolved }}
+
+<b>{{ or .Annotations.summary .Labels.alertname "Alert" }}</b>
+<i>{{ (.StartsAt | tz "@timeZone@").Format "Jan 02 15:04 MST" }} → {{ (.EndsAt | tz "@timeZone@").Format "Jan 02 15:04 MST" }}</i>
+{{- end }}
+{{- end }}
+
+<a href="https://grafana.@domain@">Open Grafana</a>
+{{- end }}
