@@ -28,7 +28,6 @@ in
       GXFP5120_GPIOCHIP = "/dev/gpiochip0";
       GXFP5120_GPIO_LINE = "279";
       GXFP5120_LIVEFDT = "0";
-      G_MESSAGES_DEBUG = "libfprint libfprint-gxfp5120";
     };
     serviceConfig = {
       DeviceAllow = [ "/dev/gpiochip0 rw" ];
