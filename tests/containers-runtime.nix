@@ -125,6 +125,7 @@ pkgs.testers.runNixOSTest {
         app = {
           id = 11;
           dns = null;
+          copyToRoot = [ pkgs.util-linux ];
           environment = {
             HOME = "/data";
           };
@@ -137,7 +138,7 @@ pkgs.testers.runNixOSTest {
           entrypoint = [ "/bin/sh" ];
           cmd = [
             "-c"
-            "trap : TERM INT; sleep infinity & wait"
+            "if unshare -U true 2>/dev/null; then exit 1; fi; touch /data/unshare-blocked; trap : TERM INT; sleep infinity & wait"
           ];
         };
 
@@ -199,9 +200,42 @@ pkgs.testers.runNixOSTest {
     machine.succeed("exec-in-container app touch /data/persisted")
     machine.succeed("test -f /var/lib/test-app-data/persisted")
 
-    # 4. /proc keeps non-PID system info (/proc/meminfo, /proc/cpuinfo) readable
+    # 4. /proc keeps non-PID system info (/proc/meminfo, /proc/cpuinfo) readable,
+    #    hides host and other-container PIDs (ProtectProc=invisible), and mounts
+    #    /proc/sys read-only (ProtectKernelTunables=true).
     machine.succeed("exec-in-container app test -r /proc/meminfo")
     machine.succeed("exec-in-container app test -r /proc/cpuinfo")
+    machine.fail("exec-in-container app test -e /proc/1")
+    machine.fail(f"exec-in-container app test -e /proc/{web_pid}")
+    app_pid = machine.succeed("systemctl show -p MainPID --value app.service").strip()
+    machine.succeed(
+        f"awk '$5 == \"/proc\" && $NF ~ /(^|,)hidepid=(invisible|2)(,|$)/ {{ found=1 }} END {{ exit !found }}' /proc/{app_pid}/mountinfo"
+    )
+    machine.succeed(
+        f"awk '$5 == \"/proc/sys\" && $6 ~ /(^|,)ro(,|$)/ {{ found=1 }} END {{ exit !found }}' /proc/{app_pid}/mountinfo"
+    )
+
+    # 4b. Capabilities, NoNewPrivs, and seccomp (RestrictNamespaces=uts) are enforced.
+    #     Confirm the VM kernel allows unprivileged userns on the host so the check
+    #     inside app cannot pass vacuously.
+    machine.succeed("su -s /bin/sh -c 'unshare -U true' nobody")
+    machine.wait_until_succeeds("test -f /var/lib/test-app-data/unshare-blocked")
+
+    def proc_status(pid):
+        out = machine.succeed(f"cat /proc/{pid}/status")
+        return dict(line.split(":\t", 1) for line in out.splitlines() if ":\t" in line)
+
+    app_status = proc_status(app_pid)
+    assert app_status["CapEff"] == "0000000000000000", app_status["CapEff"]
+    assert app_status["CapBnd"] == "0000000000000000", app_status["CapBnd"]
+    assert app_status["NoNewPrivs"] == "1", app_status["NoNewPrivs"]
+    assert app_status["Seccomp"] == "2", app_status["Seccomp"]
+
+    web_status = proc_status(web_pid)
+    assert web_status["CapEff"] == "0000000000000400", web_status["CapEff"]
+    assert web_status["CapBnd"] == "0000000000000400", web_status["CapBnd"]
+    assert web_status["NoNewPrivs"] == "1", web_status["NoNewPrivs"]
+    assert web_status["Seccomp"] == "2", web_status["Seccomp"]
 
     # 5. Closure-only /nix/store isolation: host-only pkgs.hello is invisible inside app
     hello_path = machine.succeed("readlink -f $(command -v hello)").strip()

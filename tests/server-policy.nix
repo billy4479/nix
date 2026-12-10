@@ -65,6 +65,21 @@ assert lib.assertMsg (lib.all
   (name: lib.elem "polpetta-raw-firewall.service" serverone.systemd.services.${name}.requires)
   (builtins.attrNames serverone.polpetta.containers)
 ) "Every container service must require polpetta-raw-firewall.service";
+assert lib.assertMsg (lib.all
+  (
+    name:
+    let
+      sc = serverone.systemd.services.${name}.serviceConfig;
+    in
+    !(lib.hasPrefix "+" sc.ExecStart)
+    && !(lib.hasPrefix "!" sc.ExecStart)
+    && sc.ProtectProc == "invisible"
+    && sc.ProtectKernelTunables
+    && sc.LockPersonality
+    && sc.RestrictNamespaces == "uts"
+  )
+  (builtins.attrNames serverone.polpetta.containers)
+) "Every container service must run with systemd hardening active (no +/! ExecStart prefix)";
 assert lib.all (exporter: exporter.listenAddress == "127.0.0.1") localExporters;
 assert vps.services.prometheus.exporters.node.listenAddress == "10.100.0.1";
 assert serverone.services.prometheus.alertmanager.listenAddress == "127.0.0.1";
