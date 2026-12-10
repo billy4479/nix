@@ -18,6 +18,8 @@ pkgs.mkShell {
     sops
     age
 
+    attic-client
+
     dig
 
   ];
