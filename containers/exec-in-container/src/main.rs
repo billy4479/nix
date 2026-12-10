@@ -1,6 +1,8 @@
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode};
 
@@ -8,6 +10,8 @@ const SYSTEMCTL: &str = env!("SYSTEMCTL_PATH");
 const NSENTER: &str = env!("NSENTER_PATH");
 const ALLOWED_CONTAINERS: &str = env!("ALLOWED_CONTAINERS");
 const CONTAINER_ENVS: &str = env!("CONTAINER_ENVS");
+const CONTAINER_ENV_FILES: &str = env!("CONTAINER_ENV_FILES");
+const MAX_ENV_FILE_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ContainerIdentity {
@@ -90,7 +94,7 @@ fn resolve_main_pid(container: &str) -> Result<u32, String> {
     Ok(pid)
 }
 
-fn env_for(container: &str) -> Vec<(&'static str, &'static str)> {
+fn env_for(container: &str) -> Vec<(String, String)> {
     CONTAINER_ENVS
         .lines()
         .filter_map(|line| {
@@ -98,21 +102,160 @@ fn env_for(container: &str) -> Vec<(&'static str, &'static str)> {
             let name = parts.next()?;
             let key = parts.next()?;
             let value = parts.next()?;
-            (name == container).then_some((key, value))
+            (name == container).then(|| (key.to_owned(), value.to_owned()))
         })
         .collect()
+}
+
+fn env_files_for(container: &str) -> Vec<&'static str> {
+    CONTAINER_ENV_FILES
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(2, '\t');
+            let name = parts.next()?;
+            let path = parts.next()?;
+            (name == container && !path.is_empty()).then_some(path)
+        })
+        .collect()
+}
+
+fn is_valid_env_key(key: &str) -> bool {
+    let mut bytes = key.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == b'_') {
+        return false;
+    }
+    bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+// nsenter runs as root before dropping privileges to the container UID, so
+// never let environmentFile entries set dynamic-linker, glibc, or PATH hooks.
+fn is_blocked_env_file_key(key: &str) -> bool {
+    key.starts_with("LD_")
+        || key.starts_with("GLIBC_")
+        || key.starts_with("MALLOC_")
+        || matches!(
+            key,
+            "PATH"
+                | "GCONV_PATH"
+                | "LOCPATH"
+                | "NLSPATH"
+                | "GETCONF_DIR"
+                | "HOSTALIASES"
+                | "RES_OPTIONS"
+                | "LOCALDOMAIN"
+                | "IFS"
+                | "ENV"
+                | "BASH_ENV"
+        )
+}
+
+fn unquote_env_value(raw: &str) -> String {
+    let trimmed = raw.strip_suffix('\r').unwrap_or(raw);
+    if trimmed.len() >= 2 && trimmed.starts_with('\'') && trimmed.ends_with('\'') {
+        return trimmed[1..trimmed.len() - 1].to_owned();
+    }
+    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        let inner = &trimmed[1..trimmed.len() - 1];
+        let mut out = String::with_capacity(inner.len());
+        let mut chars = inner.chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                match chars.next() {
+                    Some('n') => out.push('\n'),
+                    Some('r') => out.push('\r'),
+                    Some('t') => out.push('\t'),
+                    Some('"') => out.push('"'),
+                    Some('\\') => out.push('\\'),
+                    Some(other) => {
+                        out.push('\\');
+                        out.push(other);
+                    }
+                    None => out.push('\\'),
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        return out;
+    }
+    trimmed.to_owned()
+}
+
+fn parse_env_file_content(content: &str) -> Result<Vec<(String, String)>, String> {
+    if content.contains('\0') {
+        return Err("environment file contains NUL byte".to_owned());
+    }
+    let mut vars = Vec::new();
+    for (idx, line) in content.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
+            continue;
+        }
+        let Some((raw_key, raw_value)) = trimmed.split_once('=') else {
+            return Err(format!("invalid line {} in environment file", idx + 1));
+        };
+        let key = raw_key.trim();
+        if !is_valid_env_key(key) {
+            return Err(format!(
+                "invalid variable name {:?} on line {}",
+                key,
+                idx + 1
+            ));
+        }
+        if is_blocked_env_file_key(key) {
+            continue;
+        }
+        vars.push((key.to_owned(), unquote_env_value(raw_value)));
+    }
+    Ok(vars)
+}
+
+fn load_env_file(path: &str) -> Result<Vec<(String, String)>, String> {
+    if !path.starts_with('/') {
+        return Err(format!("environment file path must be absolute: {path}"));
+    }
+    let file = File::open(path).map_err(|e| format!("failed to open {path}: {e}"))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("failed to stat {path}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("environment file is not a regular file: {path}"));
+    }
+    if meta.uid() != 0 {
+        return Err(format!("environment file must be owned by root: {path}"));
+    }
+    if meta.mode() & 0o022 != 0 {
+        return Err(format!(
+            "environment file must not be group- or world-writable: {path}"
+        ));
+    }
+    if meta.len() > MAX_ENV_FILE_BYTES {
+        return Err(format!("environment file exceeds size limit: {path}"));
+    }
+
+    let mut content = String::new();
+    file.take(MAX_ENV_FILE_BYTES + 1)
+        .read_to_string(&mut content)
+        .map_err(|e| format!("failed to read {path}: {e}"))?;
+    if content.len() as u64 > MAX_ENV_FILE_BYTES {
+        return Err(format!("environment file exceeds size limit: {path}"));
+    }
+    parse_env_file_content(&content).map_err(|e| format!("{path}: {e}"))
 }
 
 fn nsenter_command(
     pid: u32,
     identity: ContainerIdentity,
-    env_vars: &[(&str, &str)],
+    env_vars: &[(String, String)],
     command_and_args: impl IntoIterator<Item = OsString>,
 ) -> Command {
     let mut command = Command::new(NSENTER);
     command.env_clear();
     let mut has_path = false;
-    for &(key, value) in env_vars {
+    for (key, value) in env_vars {
         if key == "PATH" {
             has_path = true;
         }
@@ -172,7 +315,16 @@ fn main() -> ExitCode {
         }
     };
 
-    let env_vars = env_for(container_name);
+    let mut env_vars = env_for(container_name);
+    for path in env_files_for(container_name) {
+        match load_env_file(path) {
+            Ok(file_vars) => env_vars.extend(file_vars),
+            Err(err) => {
+                eprintln!("exec-in-container: {err}");
+                return ExitCode::from(1);
+            }
+        }
+    }
     let error = nsenter_command(
         pid,
         identity,
@@ -235,7 +387,10 @@ mod tests {
                 uid: "5021",
                 gid: "5000",
             },
-            &[("HOME", "/home/t3"), ("PATH", "/bin")],
+            &[
+                ("HOME".to_owned(), "/home/t3".to_owned()),
+                ("PATH".to_owned(), "/bin".to_owned()),
+            ],
             [OsString::from("env")],
         );
 
@@ -246,6 +401,65 @@ mod tests {
                 (OsStr::new("PATH"), Some(OsStr::new("/bin"))),
             ]
         );
+    }
+
+    #[test]
+    fn parses_env_file_with_comments_quotes_and_base64() {
+        let input = "\
+            # comment\n\
+            ; semicolon comment\n\
+            \n\
+            ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64=abc123==\n\
+            QUOTED_SINGLE='hello world'\n\
+            QUOTED_DOUBLE=\"line1\\nline2\\\"ok\\\"\"\n\
+            EMPTY=\n\
+        ";
+        let vars = parse_env_file_content(input).unwrap();
+        assert_eq!(
+            vars,
+            vec![
+                (
+                    "ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64".to_owned(),
+                    "abc123==".to_owned()
+                ),
+                ("QUOTED_SINGLE".to_owned(), "hello world".to_owned()),
+                ("QUOTED_DOUBLE".to_owned(), "line1\nline2\"ok\"".to_owned()),
+                ("EMPTY".to_owned(), "".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn blocks_dangerous_loader_and_path_vars_from_env_files() {
+        let input = "\
+            LD_PRELOAD=/tmp/evil.so\n\
+            LD_LIBRARY_PATH=/tmp\n\
+            GLIBC_TUNABLES=glibc.malloc.check=1\n\
+            PATH=/tmp/evil\n\
+            BASH_ENV=/tmp/evil.sh\n\
+            SAFE_SECRET=keep-me\n\
+        ";
+        let vars = parse_env_file_content(input).unwrap();
+        assert_eq!(vars, vec![("SAFE_SECRET".to_owned(), "keep-me".to_owned())]);
+    }
+
+    #[test]
+    fn rejects_invalid_env_file_entries_and_nul_bytes() {
+        assert!(parse_env_file_content("NO_EQUALS_LINE\n").is_err());
+        assert!(parse_env_file_content("1BAD_KEY=val\n").is_err());
+        assert!(parse_env_file_content("GOOD=bad\0val\n").is_err());
+    }
+
+    #[test]
+    fn rejects_relative_and_non_root_env_files() {
+        assert!(load_env_file("relative/path.env").is_err());
+        let tmp =
+            env::temp_dir().join(format!("exec-in-container-test-{}.env", std::process::id()));
+        fs::write(&tmp, "FOO=bar\n").unwrap();
+        // Unit tests run unprivileged, so the temp file is not owned by root.
+        let result = load_env_file(tmp.to_str().unwrap());
+        let _ = fs::remove_file(&tmp);
+        assert!(result.is_err());
     }
 
     #[test]

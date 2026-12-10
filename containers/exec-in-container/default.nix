@@ -6,6 +6,7 @@
 
   allowedContainers,
   containerEnvs ? { },
+  containerEnvFiles ? { },
 }:
 rustPlatform.buildRustPackage {
   pname = "exec-in-container";
@@ -26,6 +27,11 @@ rustPlatform.buildRustPackage {
         lib.mapAttrsToList (
           name: envs: lib.mapAttrsToList (key: value: "${name}\t${key}\t${value}") envs
         ) containerEnvs
+      )
+    );
+    CONTAINER_ENV_FILES = lib.concatStringsSep "\n" (
+      lib.concatLists (
+        lib.mapAttrsToList (name: files: map (path: "${name}\t${toString path}") files) containerEnvFiles
       )
     );
   };

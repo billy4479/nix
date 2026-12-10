@@ -19,10 +19,14 @@ let
       NIX_REMOTE = "daemon";
     }
   ) allowedExecContainerConfigs;
+  allowedExecContainerEnvFiles = lib.mapAttrs (
+    _: container: container.environmentFiles
+  ) allowedExecContainerConfigs;
   safeExecCapabilities = [ "CAP_NET_BIND_SERVICE" ];
   execInContainer = pkgs.callPackage ../../../containers/exec-in-container {
     allowedContainers = allowedExecContainers;
     containerEnvs = allowedExecContainerEnvs;
+    containerEnvFiles = allowedExecContainerEnvFiles;
   };
   rawFirewallRemoval =
     pkgs.writeText "remove-polpetta-raw.nft" # nftables
@@ -77,6 +81,12 @@ in
         container: lib.subtractLists safeExecCapabilities container.capabilities == [ ]
       ) (builtins.attrValues allowedExecContainerConfigs);
       message = "Containers with privilege-changing capabilities must be denied exec-in-container access.";
+    }
+    {
+      assertion = lib.all (files: lib.all (path: lib.hasPrefix "/" (toString path)) files) (
+        builtins.attrValues allowedExecContainerEnvFiles
+      );
+      message = "Container environmentFiles exposed to exec-in-container must be absolute paths.";
     }
   ];
 
