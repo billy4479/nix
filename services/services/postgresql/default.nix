@@ -247,11 +247,15 @@ in
   };
 
   systemd.services.${name} = lib.mkIf ((options.polpetta or { }) ? containers) {
+    # postStart runs inside the service's NetworkNamespacePath and
+    # RestrictNamespaces=uts sandbox, so probe the loopback listener directly
+    # instead of calling exec-in-container (nsenter).
     postStart = # sh
       ''
         missing_container_attempts=0
-        until ${lib.getExe config.system.build.execInContainer} ${name} /bin/pg_isready \
-          --host=/tmp \
+        until ${lib.getExe' postgresql "pg_isready"} \
+          --host=127.0.0.1 \
+          --port=5432 \
           --username=postgres \
           --dbname=postgres; do
           pid=$(${lib.getExe' pkgs.systemd "systemctl"} show -p MainPID --value ${name}.service 2>/dev/null || echo 0)
