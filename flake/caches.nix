@@ -6,7 +6,7 @@ let
   localCacheUrl = "https://attic.polpetta.online/main";
   # Set to the public key printed by `attic cache info main` after bootstrapping
   # Attic on serverone. While null, both pulling and automatic pushing stay off.
-  localCachePublicKey = null;
+  localCachePublicKey = "main:ydX1YdRJ7TDKtlh5Q2+zywcnhUl08G/oJG5ZvIhupLc=";
   useLocalCache = includeLocalCache && localCachePublicKey != null;
 in
 {
