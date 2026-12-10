@@ -20,18 +20,20 @@ Self-hosted Nix binary cache running on `serverone` via [`services/services/atti
 
 2. **Deploy `serverone`** (`stage-serverone --activate`). While `localCachePublicKey` is `null` in [`flake/caches.nix`](../flake/caches.nix), the server starts cleanly without activating client pulls or pushes yet.
 
-3. **Mint an admin token and a shared fleet push token** on `serverone`:
+3. **Mint an admin token and a shared fleet push token** on `serverone` (`exec-in-container` clears systemd `EnvironmentFiles`, so feed `/run/secrets/rendered/attic-env` on stdin):
 
    ```sh
    # Temporary admin token for creating the cache
-   sudo exec-in-container attic atticadm -f /etc/attic/server.toml make-token \
-     --sub admin --validity "1h" \
-     --pull "*" --push "*" --create-cache "*" --configure-cache "*" --configure-cache-retention "*"
+   sudo sh -c 'exec-in-container attic sh -c '\''set -a; eval "$(cat)"; exec atticadm -f /etc/attic/server.toml "$@"'\'' _ \
+     make-token --sub admin --validity "1h" \
+     --pull "*" --push "*" --create-cache "*" --configure-cache "*" --configure-cache-retention "*" \
+     < /run/secrets/rendered/attic-env'
 
    # Long-lived push token shared by computerone, portatilo, and serverone
-   sudo exec-in-container attic atticadm -f /etc/attic/server.toml make-token \
-     --sub fleet-push --validity "10y" \
-     --pull "main" --push "main"
+   sudo sh -c 'exec-in-container attic sh -c '\''set -a; eval "$(cat)"; exec atticadm -f /etc/attic/server.toml "$@"'\'' _ \
+     make-token --sub fleet-push --validity "10y" \
+     --pull "main" --push "main" \
+     < /run/secrets/rendered/attic-env'
    ```
 
 4. **Create the `main` cache** (using the temporary admin token from step 3) and inspect its public key:
