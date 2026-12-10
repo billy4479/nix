@@ -316,7 +316,7 @@ let
           '';
 
         serviceConfig = {
-          ExecStart = "+${lib.getExe containerRun} ${launcherConfig}";
+          ExecStart = "${lib.getExe containerRun} ${launcherConfig}";
           NetworkNamespacePath = "/run/netns/${name}";
           PrivateMounts = true;
           PrivateIPC = true;
@@ -326,6 +326,7 @@ let
           ProtectKernelModules = true;
           ProtectControlGroups = true;
           LockPersonality = true;
+          RestrictNamespaces = "uts";
           KillMode = "control-group";
           Restart = "always";
           RestartSec = "30s";
