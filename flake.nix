@@ -182,6 +182,8 @@
           ;
       };
 
+      localPackages = import ./packages { inherit pkgs inputs; };
+
     in
     {
       inherit domain;
@@ -200,9 +202,14 @@
       };
 
       packages.${system} =
-        (import ./packages { inherit pkgs inputs; })
+        localPackages
         // (import ./flake/packages.nix {
-          inherit pkgs hosts domain;
+          inherit
+            pkgs
+            hosts
+            domain
+            localPackages
+            ;
         });
 
       devShells.${system}.default = import ./flake/devShell.nix {

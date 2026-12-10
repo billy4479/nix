@@ -5,7 +5,9 @@ flake. There is no separate package flake or lock file: dependencies are
 pinned in the repository's root `flake.lock`.
 
 Package outputs are available with `nix build .#<package>` from the repository
-root, and the shared overlay exposes them to NixOS and Home Manager.
+root, and the shared overlay exposes them to NixOS and Home Manager. Use
+`nix build --no-link .#all-packages` to build every package in the flake at once
+(for example to populate the Attic binary cache).
 
 The **Build local packages** GitHub Actions workflow builds every local output
 in an independent `x86_64-linux` matrix job. The matrix is generated from
