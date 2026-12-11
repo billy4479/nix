@@ -28,5 +28,6 @@ rec {
   t3code-desktop = callPackage ./t3code/desktop.nix { inherit t3code; };
   wa-crypt-tools = callPackage ./wa-crypt-tools { };
   mircrewrr = callPackage ./mircrewrr { };
+  sdb = callPackage ./sdb { };
   tizenbrew-installer = callPackage ./tizenbrew-installer { };
 }
