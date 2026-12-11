@@ -88,11 +88,14 @@ in
       ];
 
       id = containerId;
-      memory = "4g";
+      # Jellyfin + ffmpeg peak around ~500MB; the rest covers the RAM-backed
+      # /transcode tmpfs (tmpfs pages count toward the container memory limit).
+      memory = "6g";
 
-      # Steady-state usage is ~130MB and concurrent transcodes can spike well
-      # beyond that during long viewing sessions.
-      tmpfs = [ "/tmp:size=1g" ];
+      tmpfs = [
+        "/tmp:size=1g"
+        "/transcode:size=4g"
+      ];
 
       volumes = [
         {
