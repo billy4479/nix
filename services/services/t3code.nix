@@ -207,6 +207,10 @@ in
         SHELL = "/bin/bash";
         PATH = "/bin";
         XDG_CACHE_HOME = "${home}/.cache";
+        GRADLE_USER_HOME = "${home}/.cache/gradle";
+        NPM_CONFIG_CACHE = "${home}/.cache/npm";
+        CARGO_HOME = "${home}/.cache/cargo";
+        GOPATH = "${home}/.cache/go";
         XDG_CONFIG_HOME = "${home}/.config";
         XDG_DATA_HOME = "${home}/.local/share";
         XDG_STATE_HOME = "${home}/.local/state";
@@ -232,6 +236,11 @@ in
               chmod 0700 "${baseDir}/home" "${baseDir}/home/.ssh"
               ${pkgs.acl}/bin/setfacl -m g:admin:rwx,d:g:admin:rwx "${baseDir}/home"
             '';
+        }
+        {
+          hostPath = "${baseDir}/cache";
+          isCache = true;
+          containerPath = "${home}/.cache";
         }
         {
           hostPath = "/mnt/SSD/apps/workspaces";
