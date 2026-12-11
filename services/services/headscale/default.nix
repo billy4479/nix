@@ -31,14 +31,15 @@ in
       entrypoint = [ (lib.getExe pkgs.headscale) ];
       cmd = [ "serve" ];
 
+      tmpfs = [
+        "/tmp:size=128m"
+        "/var/run/headscale:size=1m"
+      ];
+
       volumes = headscaleFiles ++ [
         {
           hostPath = "${baseDir}/lib";
           containerPath = "/var/lib/headscale";
-        }
-        {
-          hostPath = "${baseDir}/run";
-          containerPath = "/var/run/headscale";
         }
         {
           hostPath = "${pkgs.replaceVars ./derp-custom.yaml { inherit domain; }}";

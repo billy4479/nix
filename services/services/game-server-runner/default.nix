@@ -112,7 +112,7 @@ in
       # (see imageRoot above).
       environment = {
         HOME = "/tmp";
-        XDG_CACHE_HOME = "/game-server-runner/cache";
+        XDG_CACHE_HOME = "/tmp";
         PATH = "/lib/openjdk/bin:/bin";
         CONFIG_PATH = "/game-server-runner/config.toml";
       };

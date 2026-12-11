@@ -1,7 +1,4 @@
 { pkgs, lib, ... }:
-let
-  baseSSDDir = "/mnt/SSD/apps/outline";
-in
 {
   polpetta.services.outline-valkey = {
     container = {
@@ -13,14 +10,14 @@ in
         "0.0.0.0"
         "--protected-mode"
         "no"
+        "--save"
+        ""
         "--dir"
         "/data"
       ];
-      volumes = [
-        {
-          hostPath = "${baseSSDDir}/valkey";
-          containerPath = "/data";
-        }
+      tmpfs = [
+        "/tmp:size=128m"
+        "/data:size=128m"
       ];
       id = 133;
     };

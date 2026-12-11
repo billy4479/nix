@@ -19,6 +19,7 @@ in
       volumes = [
         {
           hostPath = "${baseSSDDir}/valkey";
+          isCache = true;
           containerPath = "/data";
         }
       ];
