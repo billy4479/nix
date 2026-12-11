@@ -2,6 +2,7 @@
 {
   imports = [
     # Include only a minimal set of applications
+    ./modules/applications/attic.nix
     ./modules/applications/btop.nix
     ./modules/applications/direnv.nix
     ./modules/applications/editor/nvim
