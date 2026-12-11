@@ -115,6 +115,16 @@ in
           containerPath = "/config";
         }
         {
+          hostPath = "${baseSSDDir}/metadata";
+          isCache = true;
+          containerPath = "/config/metadata";
+        }
+        {
+          hostPath = "${baseSSDDir}/log";
+          isCache = true;
+          containerPath = "/config/log";
+        }
+        {
           hostPath = "${baseSSDDir}/cache";
           isCache = true;
           containerPath = "/cache";

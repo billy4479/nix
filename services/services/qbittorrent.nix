@@ -39,6 +39,11 @@ in
         QBT_WEBUI_PORT = toString webUiPort;
       };
 
+      tmpfs = [
+        "/tmp:size=128m"
+        "/config/qBittorrent/cache:size=64m"
+      ];
+
       volumes = [
         {
           hostPath = baseHDDDir;
@@ -49,6 +54,11 @@ in
         {
           hostPath = configDir;
           containerPath = "/config";
+        }
+        {
+          hostPath = "${configDir}-logs";
+          isCache = true;
+          containerPath = "/config/qBittorrent/logs";
         }
       ];
 

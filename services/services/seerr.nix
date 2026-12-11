@@ -8,10 +8,19 @@
         CONFIG_DIRECTORY = "/config";
         PORT = "5055";
       };
+      tmpfs = [
+        "/tmp:size=128m"
+        "/config/cache:size=64m"
+      ];
       volumes = [
         {
           hostPath = "/mnt/SSD/apps/seerr";
           containerPath = "/config";
+        }
+        {
+          hostPath = "/mnt/SSD/apps/seerr-logs";
+          isCache = true;
+          containerPath = "/config/logs";
         }
       ];
     };

@@ -50,6 +50,16 @@ in
           hostPath = configDir;
           containerPath = "/config";
         }
+        {
+          hostPath = "${configDir}-media-cover";
+          isCache = true;
+          containerPath = "/config/MediaCover";
+        }
+        {
+          hostPath = "${configDir}-logs";
+          isCache = true;
+          containerPath = "/config/logs";
+        }
       ];
     };
 
