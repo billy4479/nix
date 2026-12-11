@@ -2,7 +2,6 @@
 let
   name = "jackett";
   configDir = "/mnt/SSD/apps/${name}/config";
-  downloadsDir = "/mnt/SSD/apps/${name}/downloads";
 in
 {
   polpetta.services.jackett = {
@@ -21,13 +20,12 @@ in
       # store, but still downloads and extracts each new release into /tmp:
       # it once accumulated >1GB of tmpfs. Updates are disabled in
       # ServerConfig.json; the default tmpfs cap bounds any future leak.
+      tmpfs = [
+        "/tmp:size=128m"
+        "/downloads:size=64m"
+      ];
 
       volumes = [
-        {
-          hostPath = downloadsDir;
-          isCache = true;
-          containerPath = "/downloads";
-        }
         {
           hostPath = configDir;
           containerPath = "/config";

@@ -40,12 +40,12 @@ in
       capabilities = [ "CAP_NET_BIND_SERVICE" ];
       dns = null;
 
+      tmpfs = [
+        "/tmp:size=128m"
+        "/var/cache/bind:size=32m"
+      ];
+
       volumes = [
-        {
-          hostPath = "${baseDir}/cache";
-          isCache = true;
-          containerPath = "/var/cache/bind";
-        }
         {
           hostPath = "${baseDir}/lib";
           containerPath = "/var/lib/bind";

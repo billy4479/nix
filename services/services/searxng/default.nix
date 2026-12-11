@@ -8,7 +8,6 @@
 }:
 let
   name = "searxng";
-  baseDir = "/mnt/SSD/apps/${name}";
 in
 {
   sops.secrets.searxng-env = lib.mkIf ((options.polpetta or { }) ? containers) {
@@ -26,7 +25,7 @@ in
         SEARXNG_BIND_ADDRESS = "0.0.0.0";
         SEARXNG_PORT = "8888";
         SEARXNG_BASE_URL = "https://searxng.${domain}/";
-        TMPDIR = "/cache";
+        TMPDIR = "/tmp";
       };
 
       environmentFiles = [ config.sops.secrets.searxng-env.path ];
@@ -36,11 +35,6 @@ in
           hostPath = "${pkgs.replaceVars ./settings.yml { inherit domain; }}";
           containerPath = "/etc/searxng/settings.yml";
           readOnly = true;
-        }
-        {
-          hostPath = "${baseDir}/cache";
-          isCache = true;
-          containerPath = "/cache";
         }
       ];
     };

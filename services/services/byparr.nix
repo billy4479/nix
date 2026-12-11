@@ -1,8 +1,6 @@
 { pkgs, lib, ... }:
 let
-  name = "byparr";
   id = 134;
-  baseSSDDir = "/mnt/SSD/apps/${name}";
 in
 {
   polpetta.services.byparr = {
@@ -47,18 +45,13 @@ in
         FONTCONFIG_FILE = "${pkgs.fontconfig.out}/etc/fonts/fonts.conf";
       };
 
-      volumes = [
-        {
-          hostPath = "${baseSSDDir}/cache";
-          isCache = true;
-          containerPath = "/cache";
-        }
-      ];
-
       # Chromium temp files plus one leftover zip per solved request add up
       # (~600MB over a week); tmpfs is wiped on restart, this bounds it until
       # then so solves fail loudly instead of eating RAM.
-      tmpfs = [ "/tmp:size=1g" ];
+      tmpfs = [
+        "/tmp:size=1g"
+        "/cache:size=64m"
+      ];
     };
 
     web = {

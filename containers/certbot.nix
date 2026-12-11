@@ -121,6 +121,11 @@ in
       nginxKeyAccess
     ];
 
+    tmpfs = [
+      "/tmp:size=128m"
+      "/var/lib/letsencrypt:size=32m"
+    ];
+
     volumes = [
       {
         hostPath = "${baseSSDDir}/config";
@@ -138,11 +143,6 @@ in
         hostPath = "${baseSSDDir}/logs";
         isCache = true;
         containerPath = "/var/log/letsencrypt";
-      }
-      {
-        hostPath = "${baseSSDDir}/work";
-        isCache = true;
-        containerPath = "/var/lib/letsencrypt";
       }
       {
         hostPath = config.sops.secrets.cloudflare-dns-token.path;
