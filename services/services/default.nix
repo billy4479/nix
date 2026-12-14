@@ -41,6 +41,8 @@
     ./agent-up.nix
     ./quote-bot.nix
 
+    ./affine.nix
+    ./affine-valkey.nix
     ./outline.nix
     ./outline-valkey.nix
     ./tsidp.nix

@@ -67,6 +67,7 @@ in
         "100.64.0.0/10"
       ]
       ++ map (client: "10.0.1.${toString config.polpetta.services.${client}.container.id}/32") [
+        "affine"
         "ff"
         "game-server-runner"
         "giuoco-del-divertimento"

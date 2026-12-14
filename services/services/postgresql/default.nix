@@ -150,6 +150,7 @@ in
         allowedSources = [
           "10.0.1.3/32"
           "10.0.1.24/32"
+          "10.0.1.33/32"
         ];
         probe.enable = true;
       }
