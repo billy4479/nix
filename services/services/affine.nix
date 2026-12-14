@@ -52,6 +52,9 @@ in
         name = "AFFiNE";
         externalUrl = "https://${name}.${domain}";
       };
+      # Tailnet-only private instance: disable the 24h anti-spam cooldown on
+      # new accounts creating invite links or sharing docs.
+      auth.newAccountShareActionDelay = 0;
       # Auth against tsidp (docs/TSIDP.md): callback path is fixed by AFFiNE
       # at https://<host>/oauth/callback.
       oauth.providers.oidc = {
