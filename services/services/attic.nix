@@ -10,6 +10,8 @@ let
   name = "attic";
   host = "${name}.${domain}";
   port = 8080;
+  # Shared plumbing container, see services/services/postgresql.
+  postgresIp = "10.0.1.130";
 
   toml = pkgs.formats.toml { };
   rawServerConfig = toml.generate "attic-server.toml" {
@@ -19,18 +21,22 @@ let
     allowed-hosts = [ ];
     api-endpoint = "https://${host}/";
 
-    database.url = "sqlite:///data/server.db?mode=rwc";
+    # database.url is injected at runtime via ATTIC_SERVER_DATABASE_URL so the
+    # PostgreSQL password stays out of the Nix store.
+    database.url = "";
 
     storage = {
       type = "local";
       path = "/data/storage";
     };
 
+    # Larger chunks (1 MiB avg vs 64 KiB) cut HDD file count and DB row churn
+    # by ~16x for large store paths while still deduplicating big closures.
     chunking = {
-      nar-size-threshold = 64 * 1024;
-      min-size = 16 * 1024;
-      avg-size = 64 * 1024;
-      max-size = 256 * 1024;
+      nar-size-threshold = 1024 * 1024;
+      min-size = 256 * 1024;
+      avg-size = 1024 * 1024;
+      max-size = 4 * 1024 * 1024;
     };
 
     garbage-collection = {
@@ -54,12 +60,14 @@ in
 {
   sops.secrets = lib.mkIf ((options.polpetta or { }) ? containers) {
     attic-token-rs256-secret.key = "attic/token-rs256-secret";
+    attic-db-password.key = "attic/db-password";
   };
 
   sops.templates."attic-env" = lib.mkIf ((options.polpetta or { }) ? containers) {
     content = # sh
       ''
         ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64=${config.sops.placeholder.attic-token-rs256-secret}
+        ATTIC_SERVER_DATABASE_URL=postgres://attic:${config.sops.placeholder.attic-db-password}@${postgresIp}:5432/attic
       '';
     restartUnits = [ "${name}.service" ];
   };
@@ -88,6 +96,8 @@ in
           readOnly = true;
         }
       ];
+
+      dependsOn = [ "postgresql" ];
     };
 
     web = {
