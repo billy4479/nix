@@ -52,5 +52,8 @@
       path = "/mnt/SSD/agent-config";
       dataset = "ssd_pool/agent-config";
     };
+    syncthing = {
+      path = "/mnt/HDD/apps/syncthing";
+    };
   };
 }

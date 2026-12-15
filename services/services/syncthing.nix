@@ -36,6 +36,7 @@
         }
         {
           hostPath = "/mnt/HDD/apps/syncthing";
+          sharedDataset = "syncthing";
           containerPath = "/var/syncthing/Sync";
         }
         {

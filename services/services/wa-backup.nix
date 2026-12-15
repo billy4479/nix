@@ -124,6 +124,7 @@ in
         }
         {
           hostPath = syncthingWhatsAppDir;
+          sharedDataset = "syncthing";
           containerPath = "/whatsapp";
           readOnly = true;
         }
