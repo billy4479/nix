@@ -144,6 +144,14 @@
       };
     };
 
+    wa-backup = {
+      url = "git+ssh://git@github.com/billy4479/wa-backup.git?ref=master&shallow=1";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        flake-utils.follows = "flake-utils";
+      };
+    };
+
     laurea = {
       url = "github:billy4479/laurea";
       inputs.nixpkgs.follows = "nixpkgs";

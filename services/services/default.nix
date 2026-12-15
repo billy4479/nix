@@ -37,6 +37,7 @@
     ./radicale
     ./laurea.nix
     ./ff.nix
+    ./wa-backup.nix
     ./giuoco-del-divertimento.nix
     ./agent-up.nix
     ./quote-bot.nix

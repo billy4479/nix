@@ -4,6 +4,7 @@
     final: prev:
     {
       inherit (inputs.ff.packages.${system}) ff;
+      wa-backup = inputs.wa-backup.packages.${system}.default;
       # The app flake exposes the binary as `default`; no mc-java
       # equivalent is needed: the image carries the java version
       # the world runs on (see the service file).
