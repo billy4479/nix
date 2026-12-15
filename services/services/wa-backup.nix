@@ -110,6 +110,7 @@ in
         WA_DB_PATH = "/data/msgstore.db";
         SEARCH_DB_PATH = "/data/search.db";
         CONTACTS_DB_PATH = "/data/contacts.db";
+        CONTACTS_CSV_PATH = "/data/contacts.csv";
         WA_MEDIA_ROOT = "/whatsapp";
         WA_SYNC_INTERVAL_SECS = "600";
       };

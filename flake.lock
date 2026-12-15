@@ -825,16 +825,17 @@
         "secrets-repo": "secrets-repo",
         "sops-nix": "sops-nix",
         "spicetify-nix": "spicetify-nix",
-        "uv2nix": "uv2nix"
+        "uv2nix": "uv2nix",
+        "wa-backup": "wa-backup"
       }
     },
     "secrets-repo": {
       "flake": false,
       "locked": {
-        "lastModified": 1797262981,
-        "narHash": "sha256-QXuEnoZfBNYJg53etgtXYks2U/yaky8TxFbZ2gBEmlU=",
+        "lastModified": 1797340741,
+        "narHash": "sha256-rcRCcyjwPN/Tiv7Ih+l/YgpxZ28HQmWlfR1byqfWrII=",
         "ref": "master",
-        "rev": "7457790148a11ad41c67bac4c0da42aea2e30158",
+        "rev": "5d691719024e6202cdcc1e207b95ea9da2e905ae",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/billy4479/nix-secrets.git"
@@ -938,6 +939,31 @@
         "owner": "pyproject-nix",
         "repo": "uv2nix",
         "type": "github"
+      }
+    },
+    "wa-backup": {
+      "inputs": {
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797341470,
+        "narHash": "sha256-gB3i0fC4xdN1K5g0t5oxKvK92zqVZWBl5Jz2rTYB0gM=",
+        "ref": "master",
+        "rev": "01f3fef0382eb70d04fd120623907333e9f608cc",
+        "shallow": true,
+        "type": "git",
+        "url": "ssh://git@github.com/billy4479/wa-backup.git"
+      },
+      "original": {
+        "ref": "master",
+        "shallow": true,
+        "type": "git",
+        "url": "ssh://git@github.com/billy4479/wa-backup.git"
       }
     },
     "xwayland-satellite-stable": {
