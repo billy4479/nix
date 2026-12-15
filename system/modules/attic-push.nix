@@ -38,9 +38,9 @@ let
         queue_dir=${lib.escapeShellArg queueDir}
         [ -d "$queue_dir" ] || exit 0
 
-        # Drop stale queue files older than 7 days so offline machines do not
-        # accumulate unbounded entries.
-        find "$queue_dir" -maxdepth 1 -type f -name '*.paths' -mtime +7 -delete
+        # Drop stale queue files older than 2 days so offline machines and
+        # persistently failing paths do not loop indefinitely.
+        find "$queue_dir" -maxdepth 1 -type f -name '*.paths' -mtime +2 -delete
 
         mapfile -t files < <(find "$queue_dir" -maxdepth 1 -type f -name '*.paths' | sort)
         [ "''${#files[@]}" -gt 0 ] || exit 0
@@ -72,20 +72,30 @@ let
         EOF
         )
 
-        # Deduplicate queued store paths and skip any that were already GC'd.
-        existing=()
-        while IFS= read -r path; do
-          [ -n "$path" ] && [ -e "$path" ] && existing+=("$path")
-        done < <(sort -u "''${files[@]}")
+        # Push in batches of queue files so a single failing path does not
+        # keep hundreds of already-uploaded queue files stuck for retry.
+        batch_size=50
+        failed_batches=0
+        for ((i = 0; i < ''${#files[@]}; i += batch_size)); do
+          batch=("''${files[@]:i:batch_size}")
+          existing=()
+          while IFS= read -r path; do
+            [ -n "$path" ] && [ -e "$path" ] && existing+=("$path")
+          done < <(sort -u "''${batch[@]}")
 
-        if [ "''${#existing[@]}" -gt 0 ]; then
-          if ! printf '%s\n' "''${existing[@]}" | attic push --stdin "polpetta:${cfg.cache}"; then
-            echo "attic push failed; keeping queued batch(es) for retry." >&2
-            exit 0
+          if [ "''${#existing[@]}" -gt 0 ]; then
+            if ! printf '%s\n' "''${existing[@]}" | attic push --jobs 2 --stdin "polpetta:${cfg.cache}"; then
+              failed_batches=$((failed_batches + 1))
+              continue
+            fi
           fi
-        fi
 
-        rm -f -- "''${files[@]}"
+          rm -f -- "''${batch[@]}"
+        done
+
+        if [ "$failed_batches" -gt 0 ]; then
+          echo "attic push failed for $failed_batches batch(es); keeping failed batch(es) for retry." >&2
+        fi
       '';
   };
 in
