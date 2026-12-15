@@ -9,7 +9,6 @@ rec {
   affine-server = callPackage ./affine-server { };
   agent-preview = callPackage ./agent-preview { };
   agent-vm = callPackage ./agent-vm { };
-  calix = callPackage ./calix { };
   flectar-mail = callPackage ./flectar-mail { };
   google-sans = callPackage ./google-sans { };
   inherit (byparrPackages) byparr;

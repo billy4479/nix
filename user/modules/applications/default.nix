@@ -35,7 +35,6 @@
     kdePackages.akonadi
     kdePackages.kdepim-runtime
     qalculate-gtk
-    calix
     gimp3
     inkscape
 
