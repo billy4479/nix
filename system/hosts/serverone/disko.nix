@@ -176,7 +176,9 @@
         # Workaround: cannot import 'zroot': I/O error in disko tests
         options = {
           cachefile = "none";
-          autotrim = "on";
+          # Weekly zpool-trim.timer handles trimming; continuous autotrim causes
+          # multi-second write stalls on the DRAM-less Fanxiang S101 (sda).
+          autotrim = "off";
           ashift = "12";
         };
         rootFsOptions = {
