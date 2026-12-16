@@ -106,6 +106,7 @@ in
       environment = {
         PORT = toString port;
         ORIGIN = "https://${name}.${domain}";
+        BODY_SIZE_LIMIT = "128M";
         WA_CRYPT_DB_PATH = "/whatsapp/Databases/msgstore.db.crypt15";
         WA_DB_PATH = "/data/msgstore.db";
         SEARCH_DB_PATH = "/data/search.db";
@@ -135,6 +136,10 @@ in
       inherit port;
       access = "admin-only";
       probe.path = "/api/health";
+      nginx.extraConfig = # nginx
+        ''
+          client_max_body_size 128M;
+        '';
     };
   };
 }
