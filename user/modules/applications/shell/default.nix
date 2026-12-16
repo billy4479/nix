@@ -25,7 +25,6 @@ let
     gs = "git status";
 
     license = "license text --author 'Giacomo Ellero'";
-    c = "codium";
 
     kssh = "kitten ssh";
   };
