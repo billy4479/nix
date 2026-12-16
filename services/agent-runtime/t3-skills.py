@@ -1,13 +1,10 @@
-"""Publish shared instructions and skills to the five native T3 profiles."""
+"""Publish shared instructions and prebuilt skill views to the five native T3 profiles."""
 
 import argparse
 import fcntl
 import os
-import re
 import time
 from pathlib import Path
-
-import yaml
 
 HARNESSES = ("pi", "claude-code", "codex", "opencode", "antigravity")
 MACHINES = ("serverone", "computerone", "portatilo")
@@ -27,40 +24,6 @@ def roots(home, profile, machine):
             ),
         )
     )
-
-
-def allowlist(value, choices):
-    if value == "all":
-        return choices
-    values = value if isinstance(value, list) else [value]
-    if not all(isinstance(item, str) and item in choices for item in values):
-        raise ValueError(f"expected all or a list of {', '.join(choices)}")
-    return values
-
-
-def targets(skill, machine):
-    text = (skill / "SKILL.md").read_text(encoding="utf-8-sig")
-    match = re.match(
-        r"^---[ \t]*\n(.*?)^---[ \t]*(?:\n|$)", text, re.MULTILINE | re.DOTALL
-    )
-    if not match or match.start() != 0:
-        return ()
-    # Reject duplicate top-level keys rather than silently accepting the last one.
-    node = yaml.compose(match[1], Loader=yaml.SafeLoader)
-    if not isinstance(node, yaml.MappingNode):
-        raise ValueError("expected a YAML mapping in the skill header")
-    for key in ("harness", "machine"):
-        if (
-            sum(
-                isinstance(k, yaml.ScalarNode) and k.value == key for k, _ in node.value
-            )
-            > 1
-        ):
-            raise ValueError(f"duplicate {key} field")
-    metadata = yaml.safe_load(match[1])
-    harnesses = allowlist(metadata.get("harness", []), HARNESSES)
-    allowed = allowlist(metadata.get("machine", []), MACHINES)
-    return harnesses if machine in allowed else ()
 
 
 def link_path(link):
@@ -96,7 +59,7 @@ def publish_instructions(views, source):
 
 
 def reconcile(home, profile, shared, browser, machine):
-    library = shared / "skills"
+    out_machine = shared / "out" / machine
     # A stable intermediary identifies our links, even after a source disappears
     # or the Nix-store path of the browser skill changes.
     staged = profile / "skill-sources"
@@ -104,57 +67,70 @@ def reconcile(home, profile, shared, browser, machine):
     desired = {harness: {} for harness in HARNESSES}
     views = roots(home, profile, machine)
     errors = publish_instructions(views, shared / "AGENTS.md")
-    if browser:
-        for harness in targets(browser, machine):
+
+    if browser and machine == "serverone" and (browser / "SKILL.md").is_file():
+        for harness in HARNESSES:
             desired[harness]["agent-browser"] = browser
-    if library.is_dir():
-        for skill in sorted(library.iterdir()):
+
+    for harness in HARNESSES:
+        source_dir = out_machine / harness
+        if not source_dir.is_dir():
+            continue
+        for skill in sorted(source_dir.iterdir()):
             if skill.name.startswith(".") or not (skill / "SKILL.md").is_file():
                 continue
             if skill.name == "agent-browser":
                 errors.add(f"{skill}: name reserved for the package-managed skill")
                 continue
-            try:
-                for harness in targets(skill, machine):
-                    desired[harness][skill.name] = skill
-            except (OSError, UnicodeError, ValueError, yaml.YAMLError) as exc:
-                errors.add(f"{skill}: {exc}")
-
-    for name, source in {
-        k: v for view in desired.values() for k, v in view.items()
-    }.items():
-        entry = staged / name
-        if entry.is_symlink() and link_path(entry) == source:
-            continue
-        if entry.exists() and not entry.is_symlink():
-            raise ValueError(f"not a managed link: {entry}")
-        temporary = staged / f".link-{name}"
-        temporary.unlink(missing_ok=True)
-        temporary.symlink_to(source, target_is_directory=True)
-        temporary.replace(entry)
+            desired[harness][skill.name] = skill
 
     for harness, root in views.items():
+        harness_staged = staged / harness
+        harness_staged.mkdir(parents=True, exist_ok=True)
+        for name, source in desired[harness].items():
+            entry = harness_staged / name
+            if entry.is_symlink() and link_path(entry) == source:
+                continue
+            if entry.exists() and not entry.is_symlink():
+                raise ValueError(f"not a managed link: {entry}")
+            temporary = harness_staged / f".link-{name}"
+            temporary.unlink(missing_ok=True)
+            temporary.symlink_to(source, target_is_directory=True)
+            temporary.replace(entry)
+
         root.mkdir(parents=True, exist_ok=True)
         for entry in root.iterdir():
-            if entry.is_symlink() and link_path(entry) == staged / entry.name:
+            if not entry.is_symlink():
+                continue
+            target = link_path(entry)
+            if target == harness_staged / entry.name:
                 if entry.name not in desired[harness]:
                     entry.unlink()
+            elif target == staged / entry.name:
+                # Migrate legacy flat staged symlinks to per-harness staging.
+                entry.unlink()
+
         for name in desired[harness]:
             entry = root / name
-            if entry.is_symlink() and link_path(entry) == staged / name:
+            if entry.is_symlink() and link_path(entry) == harness_staged / name:
                 continue
             try:
-                entry.symlink_to(staged / name, target_is_directory=True)
+                entry.symlink_to(harness_staged / name, target_is_directory=True)
             except FileExistsError:
                 errors.add(f"{entry}: keeping existing unmanaged entry")
-    active = {name for view in desired.values() for name in view}
+
+        for entry in harness_staged.iterdir():
+            if (
+                not entry.name.startswith(".")
+                and entry.is_symlink()
+                and entry.name not in desired[harness]
+            ):
+                entry.unlink()
+
     for entry in staged.iterdir():
-        if (
-            not entry.name.startswith(".")
-            and entry.is_symlink()
-            and entry.name not in active
-        ):
+        if not entry.name.startswith(".") and entry.is_symlink():
             entry.unlink()
+
     return errors
 
 

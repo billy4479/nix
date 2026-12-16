@@ -46,12 +46,9 @@
   containers-runtime = import ../tests/containers-runtime.nix { inherit pkgs; };
   agent-containers = import ../services/pi/test.nix { inherit pkgs; };
   t3-skills =
-    let
-      python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
-    in
     pkgs.runCommand "t3-skill-views-test" { } # sh
       ''
-        ${python}/bin/python3 ${../services/agent-runtime/t3-skills-test.py} ${../services/agent-runtime/t3-skills.py}
+        ${pkgs.python3}/bin/python3 ${../services/agent-runtime/t3-skills-test.py} ${../services/agent-runtime/t3-skills.py}
         touch "$out"
       '';
   public-health-monitor = import ../tests/public-health-monitor.nix {

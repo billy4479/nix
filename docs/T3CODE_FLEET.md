@@ -12,6 +12,6 @@ Keep Pi as the default; enable Claude Code, Codex, OpenCode, and Antigravity onc
 ## Shared instructions and skills
 
 - Edit `/agent-config/AGENTS.md` (`serverone`) or `~/agent-config/AGENTS.md` (desktops; Syncthing folder `cjkpa-hypdt`). The publisher ([`services/agent-runtime/t3-skills.py`](../services/agent-runtime/t3-skills.py), tested by `checks.x86_64-linux.t3-skills`) links it into each managed profile (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`).
-- Managed skills under `agent-config/skills/<name>/SKILL.md` require both `harness` (`pi`, `claude-code`, `codex`, `opencode`, `antigravity`, or `all`) and `machine` (`serverone`, `computerone`, `portatilo`, or `all`). Missing or invalid fields keep a skill hidden. `machine` selects the backend host.
-- Changes propagate within ~5s; use `/t3-reload` on Pi or reopen sessions to refresh cached discovery.
+- Skills are managed in the `agent-config` git repo: local skills live under `skills/<name>/`, upstream skill repos under `submodules/`, and `skills.toml` declares which skills go to which machines and harnesses. Run `./build.py` inside `agent-config` to rebuild the relative symlink farm under `out/<machine>/<harness>/` (gitignored, synced via Syncthing).
+- The publisher mirrors `agent-config/out/<machine>/<harness>/` (plus the Nix-packaged `agent-browser` on `serverone`) into each managed profile. Changes propagate within ~5s; use `/t3-reload` on Pi or reopen sessions to refresh cached discovery.
 - Desktop direnv auto-approves `.envrc` strictly below `~/.t3/worktrees/`.
