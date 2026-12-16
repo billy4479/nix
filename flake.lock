@@ -832,10 +832,10 @@
     "secrets-repo": {
       "flake": false,
       "locked": {
-        "lastModified": 1797414642,
-        "narHash": "sha256-f0kiRqlbh9L1MmmeJ8bJ+g0NmG9Q15rPbK2UcTEQII4=",
+        "lastModified": 1797416589,
+        "narHash": "sha256-Qe19Nu2KtfbUfxsLwjQ8jMlvcYRFniqs8ddRnEvwkaA=",
         "ref": "master",
-        "rev": "cab5a0c7f6bb669d76ec67e51c581c9827191491",
+        "rev": "61e472e77434f5c192c6bf80a9a873cf144d6d6c",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/billy4479/nix-secrets.git"
