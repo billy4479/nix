@@ -42,7 +42,7 @@ let
     pkgs.writeShellScript "t3code-entrypoint" # sh
       ''
         set -eu
-        test -f /agent-config/AGENTS.md
+        test -f /agent-config/instructions/AGENTS.md
         test -d /agent-config/skills
         mkdir -p /tmp/opencode
         ${pkgs.python3}/bin/python3 ${../pi/setup.py} --home "$HOME" --extensions ${extensions}

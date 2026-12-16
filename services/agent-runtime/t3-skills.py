@@ -40,7 +40,7 @@ def cleanup_legacy(home, library):
                 entry.unlink()
 
 
-def publish_instructions(views, source):
+def publish_instructions(views, source, legacy_source=None):
     errors = set()
     for harness, root in views.items():
         if harness == "antigravity":
@@ -53,8 +53,19 @@ def publish_instructions(views, source):
             # Keep the link even if Syncthing has not delivered the file yet.
             destination.symlink_to(source)
         except FileExistsError:
-            if not destination.is_symlink() or link_path(destination) != source:
-                errors.add(f"{destination}: keeping existing unmanaged instructions")
+            if destination.is_symlink() and link_path(destination) == source:
+                continue
+            if (
+                legacy_source is not None
+                and destination.is_symlink()
+                and link_path(destination) == legacy_source
+            ):
+                temporary = destination.parent / f".link-{destination.name}"
+                temporary.unlink(missing_ok=True)
+                temporary.symlink_to(source)
+                temporary.replace(destination)
+                continue
+            errors.add(f"{destination}: keeping existing unmanaged instructions")
     return errors
 
 
@@ -66,7 +77,9 @@ def reconcile(home, profile, shared, browser, machine):
     staged.mkdir(parents=True, exist_ok=True)
     desired = {harness: {} for harness in HARNESSES}
     views = roots(home, profile, machine)
-    errors = publish_instructions(views, shared / "AGENTS.md")
+    errors = publish_instructions(
+        views, shared / "instructions/AGENTS.md", legacy_source=shared / "AGENTS.md"
+    )
 
     if browser and machine == "serverone" and (browser / "SKILL.md").is_file():
         for harness in HARNESSES:

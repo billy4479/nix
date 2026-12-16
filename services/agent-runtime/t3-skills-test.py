@@ -50,7 +50,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert len(errors) == expect_errors, errors
         return roots, errors
 
-    instructions = shared / "AGENTS.md"
+    instructions = shared / "instructions/AGENTS.md"
+    instructions.parent.mkdir(parents=True, exist_ok=True)
     instruction_links = []
     for machine in publisher["MACHINES"]:
         roots, errors = publish(
@@ -89,8 +90,17 @@ with tempfile.TemporaryDirectory() as tmp:
         assert path.read_text() == "Updated instructions\n"
     conflict = roots["claude-code"].parent / "CLAUDE.md"
     conflict.unlink()
+    conflict.symlink_to(shared / "AGENTS.md")
+    errors = publisher["publish_instructions"](
+        roots, instructions, legacy_source=shared / "AGENTS.md"
+    )
+    assert not errors, errors
+    assert conflict.is_symlink() and conflict.readlink() == instructions
+    conflict.unlink()
     conflict.write_text("Local instructions\n")
-    errors = publisher["publish_instructions"](roots, instructions)
+    errors = publisher["publish_instructions"](
+        roots, instructions, legacy_source=shared / "AGENTS.md"
+    )
     assert len(errors) == 1 and str(conflict) in next(iter(errors))
     assert conflict.read_text() == "Local instructions\n"
     conflict.unlink()
