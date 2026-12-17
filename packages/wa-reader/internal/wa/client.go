@@ -27,6 +27,7 @@ type Status struct {
 	Paired       bool   `json:"paired"`
 	Connected    bool   `json:"connected"`
 	JID          string `json:"jid,omitempty"`
+	LID          string `json:"lid,omitempty"`
 	HasQR        bool   `json:"has_qr"`
 	LastError    string `json:"last_error,omitempty"`
 	LastSyncUnix int64  `json:"last_sync_unix,omitempty"`
@@ -83,6 +84,7 @@ func New(ctx context.Context, waDBPath string, st *store.Store) (*Client, error)
 
 func (c *Client) Start(ctx context.Context) {
 	if c.cli.Store.ID != nil {
+		go c.syncContactsFromWhatsmeow()
 		if err := c.cli.Connect(); err != nil {
 			c.setError(err)
 			log.Printf("whatsmeow connect error: %v", err)
@@ -202,6 +204,9 @@ func (c *Client) Status() Status {
 	if c.cli.Store.ID != nil {
 		st.JID = c.cli.Store.ID.String()
 	}
+	if !c.cli.Store.LID.IsEmpty() {
+		st.LID = c.cli.Store.LID.ToNonAD().String()
+	}
 	return st
 }
 
@@ -272,6 +277,7 @@ func (c *Client) handleEvent(raw any) {
 		c.qrCode = ""
 		c.mu.Unlock()
 		c.touchSync()
+		go c.syncContactsFromWhatsmeow()
 
 	case *events.Disconnected:
 		c.mu.Lock()
@@ -287,11 +293,13 @@ func (c *Client) handleEvent(raw any) {
 
 	case *events.PushName:
 		if evt.NewPushName != "" {
+			c.recordJIDMapping(context.Background(), evt.JID, types.EmptyJID)
 			_ = c.st.UpsertContact(evt.JID.ToNonAD().String(), evt.NewPushName, "")
 		}
 
 	case *events.Contact:
 		if evt.Action != nil {
+			c.recordJIDMapping(context.Background(), evt.JID, types.EmptyJID)
 			_ = c.st.UpsertContact(evt.JID.ToNonAD().String(), "", evt.Action.GetFullName())
 		}
 
@@ -343,11 +351,11 @@ func (c *Client) handleEvent(raw any) {
 }
 
 func (c *Client) ingestLiveMessage(evt *events.Message) {
+	ctx := context.Background()
 	chatJID := evt.Info.Chat.ToNonAD().String()
-	senderJID := evt.Info.Sender.ToNonAD().String()
-	if evt.Info.PushName != "" && !evt.Info.IsFromMe {
-		_ = c.st.UpsertContact(senderJID, evt.Info.PushName, "")
-	}
+	sender := evt.Info.Sender.ToNonAD()
+	senderAlt := evt.Info.SenderAlt.ToNonAD()
+	senderJID := sender.String()
 
 	if evt.Info.IsGroup {
 		c.ensureGroupName(evt.Info.Chat)
@@ -360,13 +368,7 @@ func (c *Client) ingestLiveMessage(evt *events.Message) {
 		return
 	}
 
-	senderName := evt.Info.PushName
-	if senderName == "" {
-		senderName = c.st.ResolveName(senderJID)
-	}
-	if evt.Info.IsFromMe {
-		senderName = "Me"
-	}
+	senderName := c.resolveSenderName(ctx, sender, senderAlt, evt.Info.PushName, evt.Info.IsFromMe)
 
 	msg, media, ok := extractMessage(evt.Info.ID, chatJID, senderJID, senderName, evt.Info.IsFromMe, evt.Info.Timestamp.Unix(), evt.Message)
 	if !ok {
@@ -378,6 +380,41 @@ func (c *Client) ingestLiveMessage(evt *events.Message) {
 func (c *Client) ingestHistorySync(evt *events.HistorySync) {
 	if evt.Data == nil {
 		return
+	}
+	ctx := context.Background()
+
+	for _, m := range evt.Data.GetPhoneNumberToLidMappings() {
+		pnJID, err1 := types.ParseJID(m.GetPnJID())
+		lidJID, err2 := types.ParseJID(m.GetLidJID())
+		if err1 == nil && err2 == nil {
+			_ = c.st.UpsertLIDMapping(lidJID.ToNonAD().String(), pnJID.ToNonAD().String())
+		}
+	}
+	for _, ic := range evt.Data.GetInlineContacts() {
+		name := strings.TrimSpace(ic.GetFullName())
+		if name == "" {
+			name = strings.TrimSpace(ic.GetFirstName())
+		}
+		var pnJID, lidJID types.JID
+		if raw := ic.GetPnJID(); raw != "" {
+			if j, err := types.ParseJID(raw); err == nil {
+				pnJID = j.ToNonAD()
+				if name != "" {
+					_ = c.st.UpsertContact(pnJID.String(), "", name)
+				}
+			}
+		}
+		if raw := ic.GetLidJID(); raw != "" {
+			if j, err := types.ParseJID(raw); err == nil {
+				lidJID = j.ToNonAD()
+				if name != "" {
+					_ = c.st.UpsertContact(lidJID.String(), "", name)
+				}
+			}
+		}
+		if !lidJID.IsEmpty() && !pnJID.IsEmpty() {
+			_ = c.st.UpsertLIDMapping(lidJID.String(), pnJID.String())
+		}
 	}
 	for _, pn := range evt.Data.GetPushnames() {
 		if pn.GetID() != "" && pn.GetPushname() != "" {
@@ -418,28 +455,24 @@ func (c *Client) ingestHistorySync(evt *events.HistorySync) {
 			}
 			msgID := wm.GetKey().GetID()
 			fromMe := wm.GetKey().GetFromMe()
-			senderJID := chatJID
+			sender := parsedJID.ToNonAD()
 			if p := wm.GetParticipant(); p != "" {
 				if pj, err := types.ParseJID(p); err == nil {
-					senderJID = pj.ToNonAD().String()
+					sender = pj.ToNonAD()
 				}
 			} else if p := wm.GetKey().GetParticipant(); p != "" {
 				if pj, err := types.ParseJID(p); err == nil {
-					senderJID = pj.ToNonAD().String()
+					sender = pj.ToNonAD()
 				}
 			}
-			senderName := wm.GetPushName()
-			if fromMe {
-				senderName = "Me"
-			} else if senderName == "" {
-				senderName = c.st.ResolveName(senderJID)
-			}
+			senderJID := sender.String()
 			if rx := wm.GetMessage().GetReactionMessage(); rx != nil {
 				if key := rx.GetKey(); key != nil && key.GetID() != "" {
 					_ = c.st.UpsertReaction(key.GetID(), senderJID, rx.GetText())
 				}
 				continue
 			}
+			senderName := c.resolveSenderName(ctx, sender, types.EmptyJID, wm.GetPushName(), fromMe)
 			msg, media, ok := extractMessage(msgID, chatJID, senderJID, senderName, fromMe, int64(wm.GetMessageTimestamp()), wm.GetMessage())
 			if !ok {
 				continue
@@ -447,21 +480,177 @@ func (c *Client) ingestHistorySync(evt *events.HistorySync) {
 			_ = c.st.UpsertMessage(msg, media, false)
 		}
 	}
+	_, _ = c.st.BackfillSenderNames()
+}
+
+func (c *Client) resolveSenderName(ctx context.Context, sender, alt types.JID, pushName string, fromMe bool) string {
+	if fromMe {
+		return "Me"
+	}
+	sender = sender.ToNonAD()
+	alt = alt.ToNonAD()
+	alt = c.recordJIDMapping(ctx, sender, alt)
+
+	if pushName != "" {
+		_ = c.st.UpsertContact(sender.String(), pushName, "")
+		if !alt.IsEmpty() {
+			_ = c.st.UpsertContact(alt.String(), pushName, "")
+		}
+	}
+
+	if name := c.st.ResolveName(sender.String()); name != "" && name != sender.String() && !isRawJID(name) {
+		return name
+	}
+
+	if c.cli != nil && c.cli.Store != nil && c.cli.Store.Contacts != nil {
+		for _, candidate := range []types.JID{sender, alt} {
+			if candidate.IsEmpty() {
+				continue
+			}
+			info, err := c.cli.Store.Contacts.GetContact(ctx, candidate)
+			if err == nil && info.Found {
+				full := firstNonEmpty(info.FullName, info.FirstName, info.BusinessName)
+				if full != "" || info.PushName != "" {
+					_ = c.st.UpsertContact(candidate.String(), info.PushName, full)
+					if full != "" {
+						return full
+					}
+					return info.PushName
+				}
+			}
+		}
+	}
+
+	if pushName != "" {
+		return pushName
+	}
+	return sender.String()
+}
+
+// recordJIDMapping ensures any known LID <-> PN pair between jid, alt, and
+// whatsmeow's LIDStore is persisted into store.lid_map, and returns the
+// resolved alternate JID if available.
+func (c *Client) recordJIDMapping(ctx context.Context, jid, alt types.JID) types.JID {
+	jid = jid.ToNonAD()
+	alt = alt.ToNonAD()
+	if jid.IsEmpty() {
+		return alt
+	}
+	if alt.IsEmpty() && c.cli != nil && c.cli.Store != nil && c.cli.Store.LIDs != nil {
+		switch jid.Server {
+		case types.HiddenUserServer:
+			if pn, err := c.cli.Store.LIDs.GetPNForLID(ctx, jid); err == nil && !pn.IsEmpty() {
+				alt = pn.ToNonAD()
+			}
+		case types.DefaultUserServer:
+			if lid, err := c.cli.Store.LIDs.GetLIDForPN(ctx, jid); err == nil && !lid.IsEmpty() {
+				alt = lid.ToNonAD()
+			}
+		}
+	}
+	if !alt.IsEmpty() {
+		if jid.Server == types.HiddenUserServer && alt.Server == types.DefaultUserServer {
+			_ = c.st.UpsertLIDMapping(jid.String(), alt.String())
+		} else if jid.Server == types.DefaultUserServer && alt.Server == types.HiddenUserServer {
+			_ = c.st.UpsertLIDMapping(alt.String(), jid.String())
+		}
+	}
+	return alt
+}
+
+func (c *Client) syncContactsFromWhatsmeow() {
+	if c.cli == nil || c.cli.Store == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// Record own LID so @<own-lid> mentions resolve cleanly to @Me.
+	if !c.cli.Store.LID.IsEmpty() {
+		ownLID := c.cli.Store.LID.ToNonAD().String()
+		_ = c.st.UpsertContact(ownLID, "Me", "Me")
+		if c.cli.Store.ID != nil {
+			_ = c.st.UpsertLIDMapping(ownLID, c.cli.Store.ID.ToNonAD().String())
+		}
+	}
+
+	if c.cli.Store.Contacts != nil {
+		contacts, err := c.cli.Store.Contacts.GetAllContacts(ctx)
+		if err == nil {
+			var pns []types.JID
+			for jid, info := range contacts {
+				j := jid.ToNonAD()
+				full := firstNonEmpty(info.FullName, info.FirstName, info.BusinessName)
+				if full != "" || info.PushName != "" {
+					_ = c.st.UpsertContact(j.String(), info.PushName, full)
+				}
+				if j.Server == types.DefaultUserServer {
+					pns = append(pns, j)
+				}
+			}
+			if len(pns) > 0 && c.cli.Store.LIDs != nil {
+				if mapping, err := c.cli.Store.LIDs.GetManyLIDsForPNs(ctx, pns); err == nil {
+					for pn, lid := range mapping {
+						if !lid.IsEmpty() {
+							_ = c.st.UpsertLIDMapping(lid.ToNonAD().String(), pn.ToNonAD().String())
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Resolve any already-stored @lid senders in messages.db via whatsmeow's LID/contact stores.
+	if unresolved, err := c.st.ListUnresolvedLIDs(); err == nil && len(unresolved) > 0 {
+		for _, raw := range unresolved {
+			lidJID, err := types.ParseJID(raw)
+			if err != nil {
+				continue
+			}
+			c.resolveSenderName(ctx, lidJID, types.EmptyJID, "", false)
+		}
+	}
+
+	if updated, err := c.st.BackfillSenderNames(); err == nil && updated > 0 {
+		log.Printf("backfilled %d sender names from contacts/LIDs", updated)
+	}
 }
 
 func (c *Client) ensureGroupName(jid types.JID) {
 	key := jid.ToNonAD().String()
-	if c.st.ResolveName(key) != key {
+	needName := c.st.ResolveName(key) == key
+	if !needName {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		info, err := c.cli.GetGroupInfo(ctx, jid)
-		if err == nil && info != nil && info.Name != "" {
+		if err != nil || info == nil {
+			return
+		}
+		if info.Name != "" {
 			_ = c.st.UpsertChat(key, info.Name, true)
 		}
+		for _, p := range info.Participants {
+			if !p.LID.IsEmpty() && !p.PhoneNumber.IsEmpty() {
+				_ = c.st.UpsertLIDMapping(p.LID.ToNonAD().String(), p.PhoneNumber.ToNonAD().String())
+			}
+		}
 	}()
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func isRawJID(s string) bool {
+	return strings.HasSuffix(s, "@lid") || strings.HasSuffix(s, "@s.whatsapp.net")
 }
 
 func extractMessage(id, chatJID, senderJID, senderName string, fromMe bool, ts int64, raw *waE2E.Message) (store.Message, *store.MediaMeta, bool) {

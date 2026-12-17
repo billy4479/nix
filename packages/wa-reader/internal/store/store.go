@@ -4,11 +4,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
+
+var mentionDigitsRe = regexp.MustCompile(`@([0-9]{10,20})\b`)
 
 type Store struct {
 	db *sql.DB
@@ -107,6 +110,12 @@ CREATE TABLE IF NOT EXISTS contacts (
 	updated_at INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS lid_map (
+	lid TEXT PRIMARY KEY,
+	pn TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lid_map_pn ON lid_map(pn);
+
 CREATE TABLE IF NOT EXISTS messages (
 	id TEXT PRIMARY KEY,
 	chat_jid TEXT NOT NULL,
@@ -181,22 +190,154 @@ func (s *Store) UpsertContact(jid, pushName, fullName string) error {
 	return nil
 }
 
-func (s *Store) ResolveName(jid string) string {
-	var full, push string
-	err := s.db.QueryRow(`SELECT full_name, push_name FROM contacts WHERE jid = ?`, jid).Scan(&full, &push)
-	if err == nil {
-		if full != "" {
-			return full
-		}
-		if push != "" {
-			return push
+func (s *Store) UpsertLIDMapping(lid, pn string) error {
+	if lid == "" || pn == "" || lid == pn {
+		return nil
+	}
+	_, err := s.db.Exec(`
+		INSERT INTO lid_map (lid, pn) VALUES (?, ?)
+		ON CONFLICT(lid) DO UPDATE SET pn = excluded.pn
+	`, lid, pn)
+	return err
+}
+
+func (s *Store) lookupAltJIDs(jid string) []string {
+	var query string
+	switch {
+	case strings.HasSuffix(jid, "@lid"):
+		query = `SELECT pn FROM lid_map WHERE lid = ?`
+	case strings.HasSuffix(jid, "@s.whatsapp.net"):
+		query = `SELECT lid FROM lid_map WHERE pn = ?`
+	default:
+		return nil
+	}
+	rows, err := s.db.Query(query, jid)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var alt string
+		if rows.Scan(&alt) == nil && alt != "" {
+			out = append(out, alt)
 		}
 	}
-	var chatName string
-	if err := s.db.QueryRow(`SELECT name FROM chats WHERE jid = ?`, jid).Scan(&chatName); err == nil && chatName != "" {
-		return chatName
+	return out
+}
+
+func (s *Store) ResolveName(jid string) string {
+	if jid == "" {
+		return ""
+	}
+	candidates := append([]string{jid}, s.lookupAltJIDs(jid)...)
+	var fallbackPush string
+	for _, c := range candidates {
+		var full, push string
+		if err := s.db.QueryRow(`SELECT full_name, push_name FROM contacts WHERE jid = ?`, c).Scan(&full, &push); err == nil {
+			if full != "" {
+				return full
+			}
+			if push != "" && fallbackPush == "" {
+				fallbackPush = push
+			}
+		}
+	}
+	if fallbackPush != "" {
+		return fallbackPush
+	}
+	for _, c := range candidates {
+		var chatName string
+		if err := s.db.QueryRow(`SELECT name FROM chats WHERE jid = ?`, c).Scan(&chatName); err == nil && chatName != "" && !isRawJID(chatName) {
+			return chatName
+		}
 	}
 	return jid
+}
+
+func (s *Store) ListUnresolvedLIDs() ([]string, error) {
+	rows, err := s.db.Query(`
+		SELECT DISTINCT sender_jid FROM messages
+		WHERE sender_jid LIKE '%@lid'
+		  AND from_me = 0
+		  AND (sender_name = '' OR sender_name LIKE '%@lid' OR sender_name LIKE '%@s.whatsapp.net')
+		UNION
+		SELECT DISTINCT jid FROM chats
+		WHERE jid LIKE '%@lid'
+		  AND (name = '' OR name LIKE '%@lid' OR name LIKE '%@s.whatsapp.net')
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var jid string
+		if err := rows.Scan(&jid); err != nil {
+			return nil, err
+		}
+		if jid != "" {
+			out = append(out, jid)
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) BackfillSenderNames() (int, error) {
+	rows, err := s.db.Query(`
+		SELECT DISTINCT sender_jid FROM messages
+		WHERE from_me = 0
+		  AND (sender_name = '' OR sender_name LIKE '%@lid' OR sender_name LIKE '%@s.whatsapp.net')
+	`)
+	if err != nil {
+		return 0, err
+	}
+	var jids []string
+	for rows.Next() {
+		var jid string
+		if err := rows.Scan(&jid); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if jid != "" {
+			jids = append(jids, jid)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+
+	updated := 0
+	for _, jid := range jids {
+		name := s.ResolveName(jid)
+		if name == "" || name == jid || isRawJID(name) {
+			continue
+		}
+		res, err := s.db.Exec(`
+			UPDATE messages SET sender_name = ?
+			WHERE sender_jid = ? AND from_me = 0
+			  AND (sender_name = '' OR sender_name LIKE '%@lid' OR sender_name LIKE '%@s.whatsapp.net')
+		`, name, jid)
+		if err != nil {
+			return updated, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			updated += int(n)
+		}
+		_, _ = s.db.Exec(`UPDATE chats SET last_sender_name = ? WHERE last_sender_name = ?`, name, jid)
+		_, _ = s.db.Exec(`
+			UPDATE chats SET name = ?
+			WHERE jid = ? AND is_group = 0
+			  AND (name = '' OR name = jid OR name LIKE '%@lid' OR name LIKE '%@s.whatsapp.net')
+		`, name, jid)
+	}
+	return updated, nil
+}
+
+func isRawJID(s string) bool {
+	return strings.HasSuffix(s, "@lid") || strings.HasSuffix(s, "@s.whatsapp.net")
 }
 
 func (s *Store) UpsertChat(jid, name string, isGroup bool) error {
@@ -416,7 +557,12 @@ func (s *Store) ListUnreadChats(sinceUnix int64, limit int) ([]Chat, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanChats(rows)
+	chats, err := scanChats(rows)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveChatNames(chats)
+	return chats, nil
 }
 
 func (s *Store) ListChats(limit int) ([]Chat, error) {
@@ -433,7 +579,12 @@ func (s *Store) ListChats(limit int) ([]Chat, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanChats(rows)
+	chats, err := scanChats(rows)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveChatNames(chats)
+	return chats, nil
 }
 
 func (s *Store) ListMessages(chatJID string, limit int, sinceUnix int64, unreadOnly bool) ([]Message, error) {
@@ -488,6 +639,7 @@ func (s *Store) ListMessages(chatJID string, limit int, sinceUnix int64, unreadO
 	if err != nil {
 		return nil, err
 	}
+	s.resolveMessageNames(msgs)
 	// Reverse to chronological order (oldest first) for natural reading.
 	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
 		msgs[i], msgs[j] = msgs[j], msgs[i]
@@ -532,7 +684,12 @@ func (s *Store) SearchMessages(query, chatJID string, limit int) ([]Message, err
 		return nil, err
 	}
 	defer rows.Close()
-	return scanMessages(rows)
+	msgs, err := scanMessages(rows)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveMessageNames(msgs)
+	return msgs, nil
 }
 
 func (s *Store) GetMediaMeta(messageID string) (*MediaMeta, error) {
@@ -588,6 +745,75 @@ func (s *Store) Stats() (chats int, messages int, unreadChats int) {
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM messages`).Scan(&messages)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM chats WHERE unread_count > 0`).Scan(&unreadChats)
 	return
+}
+
+func (s *Store) resolveMessageNames(msgs []Message) {
+	cache := make(map[string]string)
+	resolve := func(jid string) string {
+		if v, ok := cache[jid]; ok {
+			return v
+		}
+		v := s.ResolveName(jid)
+		cache[jid] = v
+		return v
+	}
+	resolveMentions := func(text string) string {
+		if !strings.Contains(text, "@") {
+			return text
+		}
+		return mentionDigitsRe.ReplaceAllStringFunc(text, func(match string) string {
+			digits := match[1:]
+			for _, suffix := range []string{"@lid", "@s.whatsapp.net"} {
+				jid := digits + suffix
+				if name := resolve(jid); name != "" && name != jid && !isRawJID(name) {
+					return "@" + name
+				}
+			}
+			return match
+		})
+	}
+	for i := range msgs {
+		if !msgs[i].FromMe && (msgs[i].SenderName == "" || msgs[i].SenderName == msgs[i].SenderJID || isRawJID(msgs[i].SenderName)) {
+			if jid := msgs[i].SenderJID; jid != "" {
+				if resolved := resolve(jid); resolved != "" {
+					msgs[i].SenderName = resolved
+				}
+			}
+		}
+		if msgs[i].Text != "" {
+			msgs[i].Text = resolveMentions(msgs[i].Text)
+		}
+		if msgs[i].MediaCaption != "" {
+			msgs[i].MediaCaption = resolveMentions(msgs[i].MediaCaption)
+		}
+		if msgs[i].QuotedText != "" {
+			msgs[i].QuotedText = resolveMentions(msgs[i].QuotedText)
+		}
+	}
+}
+
+func (s *Store) resolveChatNames(chats []Chat) {
+	cache := make(map[string]string)
+	resolve := func(jid string) string {
+		if v, ok := cache[jid]; ok {
+			return v
+		}
+		v := s.ResolveName(jid)
+		cache[jid] = v
+		return v
+	}
+	for i := range chats {
+		if !chats[i].IsGroup && (chats[i].Name == "" || chats[i].Name == chats[i].JID || isRawJID(chats[i].Name)) {
+			if resolved := resolve(chats[i].JID); resolved != "" && !isRawJID(resolved) {
+				chats[i].Name = resolved
+			}
+		}
+		if chats[i].LastSenderName != "" && isRawJID(chats[i].LastSenderName) {
+			if resolved := resolve(chats[i].LastSenderName); resolved != "" {
+				chats[i].LastSenderName = resolved
+			}
+		}
+	}
 }
 
 func scanChats(rows *sql.Rows) ([]Chat, error) {

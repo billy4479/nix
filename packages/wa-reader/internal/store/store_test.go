@@ -117,3 +117,81 @@ func TestStoreUnreadAndSearch(t *testing.T) {
 		t.Fatalf("unexpected audit entries: err=%v entries=%+v", err, entries)
 	}
 }
+
+func TestLIDResolutionAndBackfill(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "messages.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer st.Close()
+
+	groupJID := "120363000000000000@g.us"
+	lid := "203104792395873@lid"
+	pn := "393331234567@s.whatsapp.net"
+
+	if err := st.UpsertChat(groupJID, "Friends", true); err != nil {
+		t.Fatalf("UpsertChat: %v", err)
+	}
+	// Message stored before LID mapping or contact name is known, including a @<lid> mention.
+	if err := st.UpsertMessage(Message{
+		ID:         "g1",
+		ChatJID:    groupJID,
+		SenderJID:  lid,
+		SenderName: lid,
+		Timestamp:  2000,
+		Text:       "Ciao @203104792395873 e @54554724950051",
+	}, nil, true); err != nil {
+		t.Fatalf("UpsertMessage: %v", err)
+	}
+	if err := st.UpsertContact("54554724950051@lid", "Me", "Me"); err != nil {
+		t.Fatalf("UpsertContact own LID: %v", err)
+	}
+
+	unresolved, err := st.ListUnresolvedLIDs()
+	if err != nil || len(unresolved) != 1 || unresolved[0] != lid {
+		t.Fatalf("expected unresolved LID %q, got %v (err=%v)", lid, unresolved, err)
+	}
+
+	// Contact is known under PN, and LID -> PN mapping arrives later.
+	if err := st.UpsertContact(pn, "MarcoP", "Marco Rossi"); err != nil {
+		t.Fatalf("UpsertContact: %v", err)
+	}
+	if err := st.UpsertLIDMapping(lid, pn); err != nil {
+		t.Fatalf("UpsertLIDMapping: %v", err)
+	}
+
+	if got := st.ResolveName(lid); got != "Marco Rossi" {
+		t.Fatalf("ResolveName(%q) = %q, want %q", lid, got, "Marco Rossi")
+	}
+
+	// Read-time resolution should resolve the already-stored message even before backfill.
+	msgs, err := st.ListMessages(groupJID, 10, 0, false)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("ListMessages: err=%v len=%d", err, len(msgs))
+	}
+	if msgs[0].SenderName != "Marco Rossi" {
+		t.Fatalf("ListMessages SenderName = %q, want %q", msgs[0].SenderName, "Marco Rossi")
+	}
+	if msgs[0].Text != "Ciao @Marco Rossi e @Me" {
+		t.Fatalf("ListMessages Text = %q, want %q", msgs[0].Text, "Ciao @Marco Rossi e @Me")
+	}
+
+	// Chat last_sender_name should also resolve on read.
+	chats, err := st.ListChats(10)
+	if err != nil || len(chats) != 1 {
+		t.Fatalf("ListChats: err=%v len=%d", err, len(chats))
+	}
+	if chats[0].LastSenderName != "Marco Rossi" {
+		t.Fatalf("ListChats LastSenderName = %q, want %q", chats[0].LastSenderName, "Marco Rossi")
+	}
+
+	// Backfill persists the resolved names into SQLite.
+	updated, err := st.BackfillSenderNames()
+	if err != nil || updated != 1 {
+		t.Fatalf("BackfillSenderNames: updated=%d err=%v", updated, err)
+	}
+	unresolved, err = st.ListUnresolvedLIDs()
+	if err != nil || len(unresolved) != 0 {
+		t.Fatalf("expected 0 unresolved LIDs after backfill, got %v (err=%v)", unresolved, err)
+	}
+}
