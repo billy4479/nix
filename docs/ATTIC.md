@@ -7,7 +7,7 @@ Self-hosted Nix binary cache running on `serverone` via [`services/services/atti
 - **Endpoint:** `https://attic.polpetta.online` (cache name `main`), `access = "tailnet"` (LAN + Tailscale only).
 - **Storage & DB:** Metadata lives in the shared `postgresql` container (`ssd_pool`, `attic` database), while local NAR chunks (1 MiB average chunk size) are stored under `/mnt/HDD/apps/attic/storage` (`hdd_pool/apps/attic`), with automatic Attic garbage collection keeping paths for `3 months`.
 - **Pulling:** The `main` cache is public inside the tailnet, so clients do not need a `netrc-file` to substitute from it. [`flake/caches.nix`](../flake/caches.nix) gates the cache behind `includeLocalCache` so GitHub Actions and `vps-proxy` never try to reach it.
-- **Pushing:** [`system/modules/attic-push.nix`](../system/modules/attic-push.nix) configures a non-blocking `post-build-hook` on `computerone`, `portatilo`, and `serverone`. Builds append `$OUT_PATHS` to `/var/lib/attic-push/queue`; `attic-push.service` (triggered by `attic-push.path` and retried every 15 minutes by `attic-push.timer`) uploads them asynchronously via `attic push`. Offline builds do not block and retry automatically when `serverone` is reachable again.
+- **Pushing:** [`system/modules/attic-push.nix`](../system/modules/attic-push.nix) configures a non-blocking `post-build-hook` on `computerone`, `portatilo`, and `serverone`. Builds append `$OUT_PATHS` to `/var/lib/attic-push/queue`; `attic-push.service` (triggered by `attic-push.path` and retried every 15 minutes by `attic-push.timer`) uploads them asynchronously via `attic push --no-closure` so only locally built outputs are uploaded without re-uploading upstream-cached dependencies. Offline builds do not block and retry automatically when `serverone` is reachable again.
 - **Interactive CLI on `serverone`:** [`user/modules/applications/attic.nix`](../user/modules/applications/attic.nix) installs `attic-client` and renders `~/.config/attic/config.toml` from the `attic/push-token` sops secret for `billy`, so manual `attic push main <path>` commands work directly on `serverone`.
 - **`t3code` container:** Because `t3code` uses `hostNixDaemon = true`, builds run through `serverone`'s host `nix-daemon` and automatically pull from and push to Attic. In addition, [`services/services/t3code.nix`](../services/services/t3code.nix) includes `attic-client` on `PATH` and mounts a pre-authenticated `~/.config/attic/config.toml` once `polpetta.atticPush.enable` is active, so manual `attic push main <path>` commands work directly inside the container.
 
@@ -65,12 +65,19 @@ attic push main "$(nix build --no-link --print-out-paths .#all-packages)"
      --pull "main" --push "main"
    ```
 
-4. **Create the `main` cache** (using the temporary admin token from step 3) and inspect its public key:
+4. **Create and configure the `main` cache** (using the temporary admin token from step 3), register upstream cache signing key names so manual `attic push` skips paths already cached upstream, and inspect its public key:
 
    ```sh
    nix shell nixpkgs#attic-client
    attic login polpetta https://attic.polpetta.online <ADMIN_TOKEN>
    attic cache create main --public
+   attic cache configure main \
+     --upstream-cache-key-name cache.nixos.org-1 \
+     --upstream-cache-key-name nix-community.cachix.org-1 \
+     --upstream-cache-key-name catppuccin.cachix.org-1 \
+     --upstream-cache-key-name noctalia.cachix.org-1 \
+     --upstream-cache-key-name cache.nixos-cuda.org \
+     --upstream-cache-key-name cache.flakehub.com-3
    attic cache info main
    ```
 

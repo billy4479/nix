@@ -84,7 +84,7 @@ let
           done < <(sort -u "''${batch[@]}")
 
           if [ "''${#existing[@]}" -gt 0 ]; then
-            if ! printf '%s\n' "''${existing[@]}" | attic push --jobs 2 --stdin "polpetta:${cfg.cache}"; then
+            if ! printf '%s\n' "''${existing[@]}" | attic push --no-closure --jobs 2 --stdin "polpetta:${cfg.cache}"; then
               failed_batches=$((failed_batches + 1))
               continue
             fi
