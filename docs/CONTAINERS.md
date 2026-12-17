@@ -20,9 +20,17 @@ cat "$(nix build --no-link --print-out-paths .#container-map)"
 # Inspect the rendered, nginx -t validated nginx config
 nix build .#nginx-config && cat result/nginx.conf result/vhosts.conf
 
-# Run a command inside a running container on serverone
+# Run a command inside a running container on serverone (requires sudo password; supports interactive TTYs)
 sudo exec-in-container <name> <command> [args...]
+
+# From inside t3code, agents use the Telegram-approved broker (no sudo/SSH):
+agent-exec --reason "why" <name> <command> [args...]
 
 # View container logs on serverone
 journalctl -u <name>.service
 ```
+
+## Approval broker (`telegram-gate` & `agent-exec`)
+
+- `telegram-gate.service` ([`telegram-gate.nix`](../system/hosts/serverone/telegram-gate.nix)) runs unprivileged on `serverone` as the sole `getUpdates` poller for `telegram-bot/token`, exposing isolated per-client Unix sockets for `wa-reader` (`/run/telegram-gate/wa-reader/gate.sock`) and `agent-exec` (`/run/telegram-gate/agent-exec/gate.sock`).
+- `agent-exec.service` ([`agent-exec.nix`](../system/hosts/serverone/agent-exec.nix)) exposes `/run/agent-exec/control.sock` into `t3code` and gates container execution behind per-container Telegram approval (`Approve once`, `Approve 5m`, `Approve 15m`, `Deny`, plus `Revoke` to terminate in-flight commands immediately).

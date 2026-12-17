@@ -14,9 +14,8 @@ Runs at `https://t3code.polpetta.online` (`admin-only`, container defined in [`s
 ## Operator commands (on `serverone`)
 
 ```sh
-# Interactive TTY for Pi /login or provider sign-in (exec-in-container has no TTY)
-sudo nsenter --target "$(systemctl show -p MainPID --value t3code.service)" \
-  --mount --net --ipc --uts --setuid 5021 --setgid 5000 -- env HOME=/home/t3 /bin/pi
+# Interactive TTY for Pi /login or provider sign-in
+sudo exec-in-container t3code /bin/pi
 
 # Create a native pairing link (treat output as a password)
 sudo exec-in-container t3code t3 auth pairing create \
