@@ -82,6 +82,12 @@ type MediaMeta struct {
 	EncSHA256  []byte
 }
 
+type MessageAuditInfo struct {
+	ChatJID       string
+	MediaType     string
+	MediaFilename string
+}
+
 type AuditEntry struct {
 	ID        int64  `json:"id"`
 	Timestamp int64  `json:"timestamp"`
@@ -724,6 +730,19 @@ func (s *Store) GetMediaMeta(messageID string) (*MediaMeta, error) {
 		return nil, sql.ErrNoRows
 	}
 	return &meta, nil
+}
+
+func (s *Store) GetMessageAuditInfo(messageID string) (*MessageAuditInfo, error) {
+	var info MessageAuditInfo
+	err := s.db.QueryRow(`
+		SELECT chat_jid, media_type, media_filename
+		FROM messages
+		WHERE id = ?
+	`, messageID).Scan(&info.ChatJID, &info.MediaType, &info.MediaFilename)
+	if err != nil {
+		return nil, err
+	}
+	return &info, nil
 }
 
 func (s *Store) AddAudit(kind, summary, detail string, status int) {

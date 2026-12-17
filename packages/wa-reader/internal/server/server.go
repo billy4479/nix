@@ -141,7 +141,7 @@ func (s *Server) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
 			"messages":     messages,
 			"unread_chats": unread,
 		},
-		"audit": audit,
+		"audit": s.formatAuditEntries(audit),
 	})
 }
 

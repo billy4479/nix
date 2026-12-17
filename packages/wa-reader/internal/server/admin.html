@@ -6,21 +6,25 @@
   <title>wa-reader Admin</title>
   <style>
     :root { color-scheme: dark light; }
-    body { font-family: system-ui, -apple-system, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 1040px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
     h1, h2 { margin-top: 1.5rem; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
     .card { border: 1px solid #4446; border-radius: 10px; padding: 1rem 1.25rem; }
-    .badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+    .badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
     .ok { background: #1f7a3e33; color: #2ecc71; border: 1px solid #2ecc7166; }
     .warn { background: #b7791f33; color: #f6ad55; border: 1px solid #f6ad5566; }
     .err { background: #c5303033; color: #fc8181; border: 1px solid #fc818166; }
+    .neutral { background: #6663; color: inherit; border: 1px solid #6666; }
+    .cat { display: inline-block; padding: 0.1rem 0.45rem; border-radius: 5px; font-size: 0.75rem; font-weight: 600; margin-right: 0.45rem; background: #6662; border: 1px solid #6665; vertical-align: baseline; }
     button { padding: 0.45rem 0.9rem; border-radius: 6px; border: 1px solid #6668; cursor: pointer; font-weight: 600; }
     button.danger { background: #c53030; color: #fff; border-color: #c53030; }
     img.qr { width: 240px; height: 240px; image-rendering: pixelated; background: #fff; padding: 8px; border-radius: 8px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 0.5rem; }
-    th, td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid #4444; vertical-align: top; }
+    th, td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid #4444; vertical-align: top; }
     code { font-family: ui-monospace, monospace; font-size: 0.85em; }
     .muted { opacity: 0.72; font-size: 0.9rem; }
+    .nowrap { white-space: nowrap; }
+    .chat-name { font-weight: 600; }
   </style>
 </head>
 <body>
@@ -54,10 +58,10 @@
     <thead>
       <tr>
         <th>Time</th>
-        <th>Type</th>
-        <th>Summary</th>
-        <th>Detail</th>
-        <th>Status</th>
+        <th>Activity</th>
+        <th>Chat</th>
+        <th>Details</th>
+        <th>Outcome</th>
       </tr>
     </thead>
     <tbody id="audit-body">
@@ -117,15 +121,28 @@
         if (!data.audit || data.audit.length === 0) {
           tbody.innerHTML = '<tr><td colspan="5" class="muted">No requests yet.</td></tr>';
         } else {
-          tbody.innerHTML = data.audit.map(e => `
-            <tr>
-              <td>${esc(fmtTime(e.timestamp))}</td>
-              <td><code>${esc(e.kind)}</code></td>
-              <td>${esc(e.summary)}</td>
-              <td><code>${esc(e.detail)}</code></td>
-              <td>${e.status || '-'}</td>
-            </tr>
-          `).join('');
+          tbody.innerHTML = data.audit.map(e => {
+            const rawHint = e.detail ? `${e.summary} (${e.detail})` : e.summary;
+            const chatCell = e.chat
+              ? (e.chat_jid
+                  ? `<span class="chat-name" title="${esc(e.chat_jid)}">${esc(e.chat)}</span>`
+                  : `<span class="muted">${esc(e.chat)}</span>`)
+              : '<span class="muted">-</span>';
+            const noteCell = e.note
+              ? `<span title="${esc(rawHint)}">${esc(e.note)}</span>`
+              : `<span class="muted" title="${esc(rawHint)}">-</span>`;
+            const levelClass = ['ok', 'warn', 'err', 'neutral'].includes(e.level) ? e.level : 'neutral';
+            const statusTitle = e.status ? `HTTP ${e.status}` : '';
+            return `
+              <tr>
+                <td class="nowrap muted">${esc(fmtTime(e.timestamp))}</td>
+                <td title="${esc(rawHint)}"><span class="cat">${esc(e.category || e.kind)}</span>${esc(e.action || e.summary)}</td>
+                <td>${chatCell}</td>
+                <td>${noteCell}</td>
+                <td><span class="badge ${levelClass}" title="${esc(statusTitle)}">${esc(e.outcome || e.status || '-')}</span></td>
+              </tr>
+            `;
+          }).join('');
         }
       } catch (err) {
         console.error(err);
