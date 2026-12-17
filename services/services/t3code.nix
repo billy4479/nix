@@ -291,9 +291,18 @@ in
       port = 3000;
       access = "admin-only";
       probe.path = "/.well-known/t3/environment";
-      nginx.extraConfig = ''
-        client_max_body_size 256M;
-      '';
+      # Re-declare the security headers without X-Frame-Options: nginx drops
+      # server-level add_header directives when a location defines its own.
+      # T3 Code sends X-Frame-Options: DENY + frame-ancestors 'none' on its app
+      # and auth pages, while leaving sandboxed /api/assets/* previews frameable
+      # by linked T3 Code desktop/mobile clients on other origins.
+      nginx.extraConfig = # nginx
+        ''
+          client_max_body_size 256M;
+          add_header X-Content-Type-Options nosniff;
+          add_header Referrer-Policy strict-origin-when-cross-origin;
+          add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        '';
     };
   };
 }
