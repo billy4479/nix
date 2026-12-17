@@ -3,6 +3,7 @@ let
   name = "sonarr";
   baseHDDDir = "/mnt/HDD/torrent";
   configDir = "/mnt/SSD/apps/${name}";
+  qbitCleanup = pkgs.callPackage ./arr-qbit-cleanup { };
   setfacl = lib.getExe' pkgs.acl "setfacl";
   sharedPermissionScript = # sh
     ''
@@ -26,6 +27,7 @@ in
       id = 9;
 
       entrypoint = [ (lib.getExe pkgs.sonarr) ];
+      copyToRoot = [ qbitCleanup ];
       cmd = [
         "-nobrowser"
         "-data=/config"

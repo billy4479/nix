@@ -3,6 +3,7 @@ let
   name = "radarr";
   baseHDDDir = "/mnt/HDD/torrent";
   configDir = "/mnt/SSD/apps/${name}";
+  qbitCleanup = pkgs.callPackage ./arr-qbit-cleanup { };
   setfacl = lib.getExe' pkgs.acl "setfacl";
   sharedPermissionScript = # sh
     ''
@@ -26,6 +27,7 @@ in
       id = 7;
 
       entrypoint = [ (lib.getExe pkgs.radarr) ];
+      copyToRoot = [ qbitCleanup ];
       cmd = [
         "-nobrowser"
         "-data=/config"
