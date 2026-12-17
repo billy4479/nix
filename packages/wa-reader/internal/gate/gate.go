@@ -254,24 +254,48 @@ func (g *Gate) RequestAccess(ctx context.Context, reason string) (Status, error)
 		g.leaseToken = token
 		g.mu.Unlock()
 
-		g.audit("access_decision", fmt.Sprintf("Approved for %s", dur), reason, 200)
 		g.editMu.Lock()
 		g.mu.Lock()
 		stillCurrent := g.leaseToken == token
 		g.mu.Unlock()
+		var editErr error
 		if stillCurrent {
-			editCtx, editCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			approvedText := fmt.Sprintf(
 				"<b>WhatsApp read-only access approved</b> (%s)\nReason: %s\nExpires at: %s",
 				dur,
 				html.EscapeString(reason),
 				expiresAt.Format("15:04:05 MST"),
 			)
-			_ = g.client.editMessage(editCtx, token, approvedText, [][]gateButton{{{Text: "Revoke now", Action: "revoke"}}})
-			editCancel()
+			for attempt := range 2 {
+				if attempt > 0 {
+					time.Sleep(200 * time.Millisecond)
+				}
+				editCtx, editCancel := context.WithTimeout(context.Background(), 5*time.Second)
+				editErr = g.client.editMessage(editCtx, token, approvedText, [][]gateButton{{{Text: "Revoke now", Action: "revoke"}}})
+				editCancel()
+				if editErr == nil {
+					break
+				}
+			}
 		}
 		g.editMu.Unlock()
 
+		if editErr != nil {
+			g.mu.Lock()
+			if g.leaseToken == token {
+				g.leaseUntil = time.Time{}
+				g.leaseReason = ""
+				g.leaseToken = ""
+			}
+			g.mu.Unlock()
+			delCtx, delCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = g.client.deleteToken(delCtx, token)
+			delCancel()
+			g.audit("access_decision", "Failed to install revoke button", editErr.Error(), 502)
+			return g.Status(), fmt.Errorf("failed to activate lease revoke button: %w", editErr)
+		}
+
+		g.audit("access_decision", fmt.Sprintf("Approved for %s", dur), reason, 200)
 		go g.watchRevoke(token, dur)
 		return g.Status(), nil
 
