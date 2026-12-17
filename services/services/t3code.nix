@@ -27,6 +27,12 @@ let
   };
   agentUpWeb = config.polpetta.services.agent-up.web;
   agentUpBackend = "http://10.0.1.${toString config.polpetta.services.agent-up.container.id}:${toString agentUpWeb.port}";
+  waReaderBackend = "http://10.0.1.${toString config.polpetta.services.wa-reader.container.id}:${toString config.polpetta.services.wa-reader.web.port}";
+  waReaderCli =
+    pkgs.writeShellScriptBin "wa-reader" # sh
+      ''
+        exec ${lib.getExe' pkgs.wa-reader "wa-reader"} "$@"
+      '';
   agentUp =
     pkgs.writeShellScriptBin "agent-up" # sh
       ''
@@ -88,6 +94,7 @@ let
         (lib.hiPrio skills.opencode)
         direnv
         (lib.hiPrio agentUp)
+        waReaderCli
         (pkgs.callPackage ../../packages/agent-vm { })
         development.chromium
         development.agentBrowser
@@ -217,6 +224,7 @@ in
         PI_CODING_AGENT_DIR = "${home}/.pi/agent";
         T3CODE_PREVIEW_BROWSER_EXECUTABLE = "${lib.getExe development.chromium}";
         AGENTUP_URL = "https://agent-up.${domain}";
+        WA_READER_URL = waReaderBackend;
         SEARXNG_BASE_URL = "https://searxng.${domain}";
         SEARXNG_SAFE_SEARCH = "0";
         TMPDIR = "/tmp";

@@ -38,6 +38,7 @@
     ./laurea.nix
     ./ff.nix
     ./wa-backup.nix
+    ./wa-reader.nix
     ./giuoco-del-divertimento.nix
     ./agent-up.nix
     ./quote-bot.nix
