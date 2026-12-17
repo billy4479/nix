@@ -24,9 +24,6 @@ type Server struct {
 }
 
 func (s *Server) isAllowed(container string) bool {
-	if len(s.allowedContainers) == 0 {
-		return container != ""
-	}
 	_, ok := s.allowedContainers[container]
 	return ok
 }
@@ -64,14 +61,34 @@ func (s *Server) handleConn(parentCtx context.Context, conn net.Conn) {
 	defer cancel()
 
 	// Continuously read frames from conn so client disconnect cancels ctx
-	// even while waiting for Telegram approval or after stdin EOF.
+	// even while waiting for Telegram approval or when the child ignores stdin.
 	stdinR, stdinW := io.Pipe()
+	stdinCh := make(chan []byte, 32)
+	var ready atomic.Bool
+
+	go func() {
+		defer stdinW.Close()
+		for {
+			select {
+			case p, ok := <-stdinCh:
+				if !ok {
+					return
+				}
+				if _, err := stdinW.Write(p); err != nil {
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
 	go func() {
 		stdinClosed := false
 		closeStdin := func() {
 			if !stdinClosed {
 				stdinClosed = true
-				_ = stdinW.Close()
+				close(stdinCh)
 			}
 		}
 		defer closeStdin()
@@ -81,11 +98,17 @@ func (s *Server) handleConn(parentCtx context.Context, conn net.Conn) {
 				cancel()
 				return
 			}
+			if !ready.Load() {
+				cancel()
+				return
+			}
 			switch k {
 			case frameStdin:
 				if !stdinClosed && len(p) > 0 {
-					if _, err := stdinW.Write(p); err != nil {
-						closeStdin()
+					select {
+					case stdinCh <- p:
+					case <-ctx.Done():
+						return
 					}
 				}
 			case frameStdinEOF:
@@ -108,6 +131,7 @@ func (s *Server) handleConn(parentCtx context.Context, conn net.Conn) {
 		return
 	}
 
+	ready.Store(true)
 	if err := fw.writeFrame(frameReady, nil); err != nil {
 		_ = stdinR.Close()
 		return
@@ -199,7 +223,11 @@ func (s *Server) handleConn(parentCtx context.Context, conn net.Conn) {
 		if errors.As(waitErr, &exitErr) {
 			code = exitErr.ExitCode()
 			if code < 0 {
-				code = 128
+				if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+					code = 128 + int(ws.Signal())
+				} else {
+					code = 128
+				}
 			}
 		} else {
 			code = 1

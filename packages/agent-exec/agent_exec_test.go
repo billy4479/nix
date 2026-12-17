@@ -17,12 +17,13 @@ import (
 )
 
 type fakeGate struct {
-	mu      sync.Mutex
-	nextID  int
-	tokens  []string
-	actions map[string]chan string
-	edits   []string
-	sent    []string
+	mu       sync.Mutex
+	nextID   int
+	tokens   []string
+	actions  map[string]chan string
+	edits    []string
+	sent     []string
+	failEdit bool
 }
 
 func newFakeGate() *fakeGate {
@@ -51,8 +52,18 @@ func (f *fakeGate) handler() http.Handler {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
-		f.edits = append(f.edits, body.HTML)
+		fail := f.failEdit
+		if !fail {
+			f.edits = append(f.edits, body.HTML)
+		}
 		f.mu.Unlock()
+		if fail {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("DELETE /v1/messages/{token}", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /v1/messages/{token}/wait", func(w http.ResponseWriter, r *http.Request) {
@@ -234,9 +245,17 @@ exec "$@"
 	if res2.code != 0 || strings.TrimSpace(res2.stdout) != "second" {
 		t.Fatalf("lease second result = %+v", res2)
 	}
-	fg.mu.Lock()
-	editsJoined := strings.Join(fg.edits, "\n---\n")
-	fg.mu.Unlock()
+	deadline := time.Now().Add(2 * time.Second)
+	var editsJoined string
+	for time.Now().Before(deadline) {
+		fg.mu.Lock()
+		editsJoined = strings.Join(fg.edits, "\n---\n")
+		fg.mu.Unlock()
+		if strings.Contains(editsJoined, "echo first") && strings.Contains(editsJoined, "echo second") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if !strings.Contains(editsJoined, "echo first") || !strings.Contains(editsJoined, "echo second") {
 		t.Fatalf("expected telegram lease edits to list both commands, got:\n%s", editsJoined)
 	}
@@ -270,5 +289,112 @@ exec "$@"
 	resCooldown := runTestRequest(t, sockPath, "app", "retry", []string{"echo", "no"}, "")
 	if resCooldown.code != 77 || !strings.Contains(resCooldown.errMsg, "wait before retrying") {
 		t.Fatalf("expected cooldown (77), got %+v", resCooldown)
+	}
+}
+
+func TestLeaseFailsClosedIfRevokeEditFails(t *testing.T) {
+	fg := newFakeGate()
+	fg.failEdit = true
+	gateSrv := httptest.NewServer(fg.handler())
+	defer gateSrv.Close()
+
+	lm := NewLeaseManager(LeaseConfig{
+		Gate:       newGateClient("", gateSrv.URL),
+		RequestTTL: 5 * time.Second,
+	})
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := lm.EnsureApproved(context.Background(), "app", "echo hi", "test", nil)
+		errCh <- err
+	}()
+	tok := fg.waitToken(t, 0)
+	fg.click(tok, "5m")
+
+	err := <-errCh
+	if err == nil || !strings.Contains(err.Error(), "revoke button") {
+		t.Fatalf("expected revoke button activation error, got %v", err)
+	}
+	if lm.Revoke("app", "", "test") {
+		t.Fatal("expected no active lease after failed revoke edit")
+	}
+}
+
+func TestDisconnectKillsChildEvenWithUnreadStdin(t *testing.T) {
+	fg := newFakeGate()
+	gateSrv := httptest.NewServer(fg.handler())
+	defer gateSrv.Close()
+
+	tmp := t.TempDir()
+	fakeExec := filepath.Join(tmp, "fake-exec")
+	script := `#!/bin/sh
+container="$1"
+shift
+exec "$@"
+`
+	if err := os.WriteFile(fakeExec, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	sockPath := filepath.Join(tmp, "control.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	srv := &Server{
+		execBin:           fakeExec,
+		allowedContainers: map[string]struct{}{"app": {}},
+		leases: NewLeaseManager(LeaseConfig{
+			Gate:       newGateClient("", gateSrv.URL),
+			RequestTTL: 5 * time.Second,
+		}),
+	}
+
+	handled := make(chan struct{})
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		srv.handleConn(context.Background(), c)
+		close(handled)
+	}()
+
+	conn, err := net.Dial("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw := newFrameWriter(conn)
+	if err := fw.writeJSON(frameStart, startRequest{
+		Container: "app",
+		Args:      []string{"sleep", "30"},
+		Reason:    "disconnect test",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tok := fg.waitToken(t, 0)
+	fg.click(tok, "once")
+
+	for {
+		kind, _, err := readFrame(conn)
+		if err != nil {
+			t.Fatalf("readFrame: %v", err)
+		}
+		if kind == frameReady {
+			break
+		}
+	}
+	// Send stdin to a child (sleep) that never reads stdin, then disconnect.
+	if err := fw.writeFrame(frameStdin, []byte("ignored input\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+
+	select {
+	case <-handled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("handleConn did not exit after client disconnect with unread stdin")
 	}
 }

@@ -8,7 +8,7 @@ let
   app = pkgs.agent-exec;
   runtime = "/run/agent-exec";
   t3codeUser = "container-${toString config.polpetta.containers.t3code.uid}";
-  allowedContainers = lib.concatStringsSep "," (builtins.attrNames config.polpetta.containers);
+  allowedContainers = lib.concatStringsSep "," config.system.build.execInContainer.allowedContainers;
   args = lib.escapeShellArgs [
     "--gate-socket"
     "/run/telegram-gate/agent-exec/gate.sock"

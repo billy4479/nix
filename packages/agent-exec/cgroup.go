@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 )
 
 var cgroupSeq atomic.Uint64
@@ -67,5 +69,17 @@ func (c *procCgroup) cleanup() {
 		return
 	}
 	c.closeFD()
-	_ = os.Remove(c.dir)
+	// Kill any backgrounded descendants so nothing outlives the invocation or
+	// escapes a later Revoke, then wait briefly for cgroup reaping before rmdir.
+	c.kill()
+	for range 20 {
+		err := os.Remove(c.dir)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		if !errors.Is(err, syscall.EBUSY) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

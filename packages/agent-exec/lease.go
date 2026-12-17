@@ -25,16 +25,18 @@ const (
 )
 
 type containerLease struct {
-	pending       bool
-	cooldownUntil time.Time
-	leaseUntil    time.Time
-	leaseDur      time.Duration
-	leaseToken    string
-	leaseReason   string
-	commands      []string
-	nextProcID    int
-	activeProcs   map[int]func()
-	editMu        sync.Mutex
+	pending        bool
+	cooldownUntil  time.Time
+	leaseUntil     time.Time
+	leaseDur       time.Duration
+	leaseToken     string
+	leaseReason    string
+	commands       []string
+	nextProcID     int
+	activeProcs    map[int]func()
+	refreshRunning bool
+	refreshDirty   bool
+	editMu         sync.Mutex
 }
 
 type LeaseManager struct {
@@ -109,8 +111,9 @@ func (m *LeaseManager) EnsureApproved(
 		token := st.leaseToken
 		m.mu.Unlock()
 
-		// Serialize Telegram message edits and render the latest command list under editMu.
-		m.refreshLeaseMessage(container, st, token)
+		// Coalesce Telegram message edits asynchronously so commands do not block
+		// on Telegram RTT or trigger rate limits during bursts.
+		m.scheduleLeaseRefresh(container, st, token)
 		return approvalGrant{leased: true, token: token}, nil
 	}
 	if now.Before(st.cooldownUntil) {
@@ -199,7 +202,20 @@ func (m *LeaseManager) EnsureApproved(
 		st.commands = []string{cmdDisplay}
 		m.mu.Unlock()
 
-		m.refreshLeaseMessage(container, st, token)
+		if err := m.installRevokeButton(container, st, token); err != nil {
+			m.mu.Lock()
+			if st.leaseToken == token {
+				st.leaseUntil = time.Time{}
+				st.leaseToken = ""
+				st.leaseReason = ""
+				st.commands = nil
+			}
+			m.mu.Unlock()
+			delCtx, delCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = m.gate.deleteToken(delCtx, token)
+			delCancel()
+			return approvalGrant{}, fmt.Errorf("failed to activate lease revoke button: %w", err)
+		}
 		go m.watchRevoke(container, st, token, dur)
 		return approvalGrant{leased: true, token: token}, nil
 
@@ -319,19 +335,55 @@ func (m *LeaseManager) watchRevoke(container string, st *containerLease, token s
 	}
 }
 
-func (m *LeaseManager) refreshLeaseMessage(container string, st *containerLease, token string) {
+func (m *LeaseManager) installRevokeButton(container string, st *containerLease, token string) error {
+	err := m.refreshLeaseMessage(container, st, token)
+	if err == nil {
+		return nil
+	}
+	time.Sleep(200 * time.Millisecond)
+	return m.refreshLeaseMessage(container, st, token)
+}
+
+func (m *LeaseManager) scheduleLeaseRefresh(container string, st *containerLease, token string) {
+	m.mu.Lock()
+	if st.refreshRunning {
+		st.refreshDirty = true
+		m.mu.Unlock()
+		return
+	}
+	st.refreshRunning = true
+	st.refreshDirty = false
+	m.mu.Unlock()
+
+	go func() {
+		for {
+			_ = m.refreshLeaseMessage(container, st, token)
+			m.mu.Lock()
+			if !st.refreshDirty || st.leaseToken != token {
+				st.refreshRunning = false
+				st.refreshDirty = false
+				m.mu.Unlock()
+				return
+			}
+			st.refreshDirty = false
+			m.mu.Unlock()
+		}
+	}()
+}
+
+func (m *LeaseManager) refreshLeaseMessage(container string, st *containerLease, token string) error {
 	st.editMu.Lock()
 	defer st.editMu.Unlock()
 	m.mu.Lock()
 	if st.leaseToken != token {
 		m.mu.Unlock()
-		return
+		return nil
 	}
 	msg := formatLeaseMessage("active", container, st.leaseDur, st.leaseUntil, st.leaseReason, st.commands)
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = m.gate.editMessage(ctx, token, msg, [][]gateButton{{{Text: "Revoke", Action: "revoke"}}})
+	return m.gate.editMessage(ctx, token, msg, [][]gateButton{{{Text: "Revoke", Action: "revoke"}}})
 }
 
 func formatPromptMessage(container, cmdDisplay, reason string) string {

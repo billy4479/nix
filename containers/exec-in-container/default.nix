@@ -36,6 +36,8 @@ rustPlatform.buildRustPackage {
     );
   };
 
+  passthru.allowedContainers = builtins.attrNames allowedContainers;
+
   meta = {
     description = "Run commands as fixed users inside configured serverone container namespaces";
     license = lib.licenses.mit;

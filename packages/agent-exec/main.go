@@ -53,13 +53,23 @@ func main() {
 		case args[0] == "--":
 			args = args[1:]
 			goto doneFlags
-		case args[0] == "--reason" && len(args) >= 2:
+		case args[0] == "--reason":
+			if len(args) < 2 {
+				fmt.Fprintln(os.Stderr, "agent-exec: --reason requires a value")
+				usage()
+				os.Exit(2)
+			}
 			reason = args[1]
 			args = args[2:]
 		case strings.HasPrefix(args[0], "--reason="):
 			reason = strings.TrimPrefix(args[0], "--reason=")
 			args = args[1:]
-		case args[0] == "--socket" && len(args) >= 2:
+		case args[0] == "--socket":
+			if len(args) < 2 {
+				fmt.Fprintln(os.Stderr, "agent-exec: --socket requires a value")
+				usage()
+				os.Exit(2)
+			}
 			socketPath = args[1]
 			args = args[2:]
 		case strings.HasPrefix(args[0], "--socket="):
