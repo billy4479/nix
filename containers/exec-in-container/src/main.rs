@@ -1,7 +1,7 @@
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode};
@@ -12,6 +12,7 @@ const ALLOWED_CONTAINERS: &str = env!("ALLOWED_CONTAINERS");
 const CONTAINER_ENVS: &str = env!("CONTAINER_ENVS");
 const CONTAINER_ENV_FILES: &str = env!("CONTAINER_ENV_FILES");
 const MAX_ENV_FILE_BYTES: u64 = 1024 * 1024;
+const MAX_TTY_ENV_LEN: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ContainerIdentity {
@@ -50,7 +51,7 @@ fn usage_text() -> String {
         "Usage: sudo exec-in-container <container> <command> [args...]\n\
          \n\
          Runs <command> inside a serverone sandboxed container as its configured container user.\n\
-         Stdin is forwarded without a TTY (non-interactive). For logs, use:\n\
+         Inherits the caller's TTY when interactive (forwarding TERM/COLORTERM). For logs, use:\n\
          \n\
            journalctl -u <container>.service\n\
          \n\
@@ -246,6 +247,40 @@ fn load_env_file(path: &str) -> Result<Vec<(String, String)>, String> {
     parse_env_file_content(&content).map_err(|e| format!("{path}: {e}"))
 }
 
+fn is_safe_tty_env_value(value: &str) -> bool {
+    if value.is_empty() || value.len() > MAX_TTY_ENV_LEN {
+        return false;
+    }
+    let mut bytes = value.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphanumeric() {
+        return false;
+    }
+    bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+'))
+}
+
+fn append_tty_env(
+    env_vars: &mut Vec<(String, String)>,
+    is_tty: bool,
+    lookup: impl Fn(&str) -> Option<String>,
+) {
+    if !is_tty {
+        return;
+    }
+    for key in ["TERM", "COLORTERM"] {
+        if env_vars.iter().any(|(k, _)| k == key) {
+            continue;
+        }
+        if let Some(value) = lookup(key) {
+            if is_safe_tty_env_value(&value) {
+                env_vars.push((key.to_owned(), value));
+            }
+        }
+    }
+}
+
 fn nsenter_command(
     pid: u32,
     identity: ContainerIdentity,
@@ -325,6 +360,8 @@ fn main() -> ExitCode {
             }
         }
     }
+    let is_tty = std::io::stdin().is_terminal() || std::io::stdout().is_terminal();
+    append_tty_env(&mut env_vars, is_tty, |key| env::var(key).ok());
     let error = nsenter_command(
         pid,
         identity,
@@ -525,6 +562,47 @@ mod tests {
         );
         assert_eq!(identity_for(OsStr::new("not-configured")), None);
         assert_eq!(identity_for(&OsString::from_vec(vec![0x80])), None);
+    }
+
+    #[test]
+    fn forwards_validated_tty_env_only_when_interactive() {
+        let mut non_tty = vec![("HOME".to_owned(), "/data".to_owned())];
+        append_tty_env(&mut non_tty, false, |k| match k {
+            "TERM" => Some("xterm-256color".to_owned()),
+            "COLORTERM" => Some("truecolor".to_owned()),
+            _ => None,
+        });
+        assert_eq!(non_tty, vec![("HOME".to_owned(), "/data".to_owned())]);
+
+        let mut tty = vec![("HOME".to_owned(), "/data".to_owned())];
+        append_tty_env(&mut tty, true, |k| match k {
+            "TERM" => Some("xterm-256color".to_owned()),
+            "COLORTERM" => Some("truecolor".to_owned()),
+            _ => None,
+        });
+        assert_eq!(
+            tty,
+            vec![
+                ("HOME".to_owned(), "/data".to_owned()),
+                ("TERM".to_owned(), "xterm-256color".to_owned()),
+                ("COLORTERM".to_owned(), "truecolor".to_owned()),
+            ]
+        );
+
+        let mut hostile = Vec::new();
+        append_tty_env(&mut hostile, true, |k| match k {
+            "TERM" => Some("../etc/passwd".to_owned()),
+            "COLORTERM" => Some("bad value".to_owned()),
+            _ => None,
+        });
+        assert!(hostile.is_empty());
+
+        let mut preset = vec![("TERM".to_owned(), "dumb".to_owned())];
+        append_tty_env(&mut preset, true, |k| match k {
+            "TERM" => Some("xterm-256color".to_owned()),
+            _ => None,
+        });
+        assert_eq!(preset, vec![("TERM".to_owned(), "dumb".to_owned())]);
     }
 
     #[test]

@@ -92,18 +92,6 @@ in
 
   system.build.execInContainer = execInContainer;
 
-  security.sudo.extraRules = [
-    {
-      users = [ "billy" ];
-      commands = [
-        {
-          command = "/run/current-system/sw/bin/exec-in-container";
-          options = [ "NOPASSWD" ];
-        }
-      ];
-    }
-  ];
-
   # Keep the independent raw-port policy installed across ordinary firewall
   # reloads. Every container unit requires this service so it fails closed
   # before any workload starts; reloading atomically replaces both nft tables.
