@@ -1,6 +1,6 @@
 $TTL 60
 @          IN SOA   ns.@domain@. billy. (
-                        2026112701 ; serial (YYYYMMDDnn) — bump on changes
+                        2026121701 ; serial (YYYYMMDDnn) — bump on changes
                         1h         ; refresh
                         15m        ; retry
                         1w         ; expire
@@ -24,6 +24,12 @@ external   IN A     87.106.25.93
 ; DERP relay + STUN (derper on vps-proxy). Explicit so the wildcard above
 ; does not shadow it; must match the public (DNS-only) record.
 derp       IN A     87.106.25.93
+
+; Headscale control plane. Tailscale binds control-plane sockets to the
+; underlying physical interface (outside the tunnel), so resolving this to the
+; tunnel-only 10.0.1.6 causes control polls to time out on mobile/external
+; networks.
+headscale  IN A     87.106.25.93
 
 ; Records for services exposing raw ports, generated from polpetta.services
 ; (polpetta.generated.bind9Records).
