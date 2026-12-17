@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wa-reader Admin</title>
+  <style>
+    :root { color-scheme: dark light; }
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    h1, h2 { margin-top: 1.5rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+    .card { border: 1px solid #4446; border-radius: 10px; padding: 1rem 1.25rem; }
+    .badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+    .ok { background: #1f7a3e33; color: #2ecc71; border: 1px solid #2ecc7166; }
+    .warn { background: #b7791f33; color: #f6ad55; border: 1px solid #f6ad5566; }
+    .err { background: #c5303033; color: #fc8181; border: 1px solid #fc818166; }
+    button { padding: 0.45rem 0.9rem; border-radius: 6px; border: 1px solid #6668; cursor: pointer; font-weight: 600; }
+    button.danger { background: #c53030; color: #fff; border-color: #c53030; }
+    img.qr { width: 240px; height: 240px; image-rendering: pixelated; background: #fff; padding: 8px; border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 0.5rem; }
+    th, td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid #4444; vertical-align: top; }
+    code { font-family: ui-monospace, monospace; font-size: 0.85em; }
+    .muted { opacity: 0.72; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <h1>wa-reader</h1>
+  <p class="muted">Passive read-only WhatsApp bridge for agents. No message bodies are shown here.</p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>WhatsApp Connection</h2>
+      <div id="wa-status">Loading...</div>
+      <div id="qr-box" style="margin-top: 0.75rem; display: none;">
+        <p>Scan with WhatsApp (Linked Devices):</p>
+        <img id="qr-img" class="qr" alt="WhatsApp QR code">
+      </div>
+      <div style="margin-top: 0.9rem;">
+        <button id="logout-btn" class="danger" style="display: none;" onclick="doLogout()">Unlink Device</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Agent Access Lease</h2>
+      <div id="lease-status">Loading...</div>
+      <div style="margin-top: 0.9rem;">
+        <button id="revoke-btn" class="danger" style="display: none;" onclick="doRevoke()">Revoke Lease Now</button>
+      </div>
+    </div>
+  </div>
+
+  <h2>Agent Audit Log</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>Type</th>
+        <th>Summary</th>
+        <th>Detail</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody id="audit-body">
+      <tr><td colspan="5" class="muted">Loading...</td></tr>
+    </tbody>
+  </table>
+
+  <script>
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function fmtTime(ts) {
+      if (!ts) return '-';
+      return new Date(ts * 1000).toLocaleString();
+    }
+    async function refresh() {
+      try {
+        const res = await fetch('/admin/status');
+        if (!res.ok) return;
+        const data = await res.json();
+
+        const wa = data.whatsapp;
+        const badge = wa.connected
+          ? '<span class="badge ok">Connected</span>'
+          : (wa.paired ? '<span class="badge warn">Disconnected</span>' : '<span class="badge err">Not Paired</span>');
+        document.getElementById('wa-status').innerHTML =
+          `${badge}` +
+          (wa.jid ? `<div class="muted" style="margin-top:0.4rem">JID: <code>${esc(wa.jid)}</code></div>` : '') +
+          `<div class="muted">Chats: ${data.stats.chats} (${data.stats.unread_chats} unread) | Messages: ${data.stats.messages}</div>` +
+          (wa.last_error ? `<div style="color:#fc8181;margin-top:0.4rem">${esc(wa.last_error)}</div>` : '');
+
+        const qrBox = document.getElementById('qr-box');
+        if (!wa.paired && wa.has_qr) {
+          qrBox.style.display = 'block';
+          document.getElementById('qr-img').src = '/admin/qr.png?t=' + Date.now();
+        } else {
+          qrBox.style.display = 'none';
+        }
+        document.getElementById('logout-btn').style.display = wa.paired ? 'inline-block' : 'none';
+
+        const lease = data.lease;
+        let leaseHtml = lease.active
+          ? `<span class="badge ok">Active (${lease.remaining_secs}s left)</span><div class="muted" style="margin-top:0.4rem">Reason: ${esc(lease.reason)}</div>`
+          : (lease.pending
+              ? `<span class="badge warn">Pending Telegram Approval</span><div class="muted" style="margin-top:0.4rem">Reason: ${esc(lease.pending_reason)}</div>`
+              : `<span class="badge">Locked</span>`);
+        if (lease.cooldown_secs > 0) {
+          leaseHtml += `<div class="muted">Denial cooldown: ${lease.cooldown_secs}s</div>`;
+        }
+        if (!lease.telegram_active) {
+          leaseHtml += `<div style="color:#fc8181;margin-top:0.4rem">Telegram bot not configured</div>`;
+        }
+        document.getElementById('lease-status').innerHTML = leaseHtml;
+        document.getElementById('revoke-btn').style.display = lease.active ? 'inline-block' : 'none';
+
+        const tbody = document.getElementById('audit-body');
+        if (!data.audit || data.audit.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="muted">No requests yet.</td></tr>';
+        } else {
+          tbody.innerHTML = data.audit.map(e => `
+            <tr>
+              <td>${esc(fmtTime(e.timestamp))}</td>
+              <td><code>${esc(e.kind)}</code></td>
+              <td>${esc(e.summary)}</td>
+              <td><code>${esc(e.detail)}</code></td>
+              <td>${e.status || '-'}</td>
+            </tr>
+          `).join('');
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    async function doRevoke() {
+      await fetch('/admin/revoke', { method: 'POST' });
+      refresh();
+    }
+    async function doLogout() {
+      if (!confirm('Unlink this WhatsApp device?')) return;
+      await fetch('/admin/logout', { method: 'POST' });
+      refresh();
+    }
+    refresh();
+    setInterval(refresh, 4000);
+  </script>
+</body>
+</html>
