@@ -23,12 +23,12 @@ stdenvNoCC.mkDerivation {
   installPhase = # sh
     ''
       runHook preInstall
-      install -Dm755 qbit_cleanup.py "$out/bin/qbit-cleanup"
+      install -Dm755 qbit_cleanup.py "$out/scripts/qbit-cleanup"
+      patchShebangs "$out/scripts/qbit-cleanup"
       runHook postInstall
     '';
 
   meta = {
     description = "Radarr/Sonarr custom script that deletes orphaned qBittorrent torrents";
-    mainProgram = "qbit-cleanup";
   };
 }
