@@ -219,8 +219,8 @@ func (g *Gate) RequestAccess(ctx context.Context, reason string) (Status, error)
 	}
 
 	action, err := g.client.waitAction(ctx, token, g.requestTTL)
-	clearPending()
 	if err != nil {
+		clearPending()
 		why := "timed out"
 		retErr := ErrTimedOut
 		if !errors.Is(err, errGateTimeout) {
@@ -247,47 +247,34 @@ func (g *Gate) RequestAccess(ctx context.Context, reason string) (Status, error)
 		if action == "approve15" {
 			dur = 15 * time.Minute
 		}
-		g.mu.Lock()
 		expiresAt := g.now().Add(dur)
-		g.leaseUntil = expiresAt
-		g.leaseReason = reason
-		g.leaseToken = token
-		g.mu.Unlock()
+		approvedText := fmt.Sprintf(
+			"<b>WhatsApp read-only access approved</b> (%s)\nReason: %s\nExpires at: %s",
+			dur,
+			html.EscapeString(reason),
+			expiresAt.Format("15:04:05 MST"),
+		)
 
+		// Keep g.pending set and do not publish the lease until the Telegram
+		// Revoke button is installed, so no API read can slip in without a
+		// working revoke control.
 		g.editMu.Lock()
-		g.mu.Lock()
-		stillCurrent := g.leaseToken == token
-		g.mu.Unlock()
 		var editErr error
-		if stillCurrent {
-			approvedText := fmt.Sprintf(
-				"<b>WhatsApp read-only access approved</b> (%s)\nReason: %s\nExpires at: %s",
-				dur,
-				html.EscapeString(reason),
-				expiresAt.Format("15:04:05 MST"),
-			)
-			for attempt := range 2 {
-				if attempt > 0 {
-					time.Sleep(200 * time.Millisecond)
-				}
-				editCtx, editCancel := context.WithTimeout(context.Background(), 5*time.Second)
-				editErr = g.client.editMessage(editCtx, token, approvedText, [][]gateButton{{{Text: "Revoke now", Action: "revoke"}}})
-				editCancel()
-				if editErr == nil {
-					break
-				}
+		for attempt := range 2 {
+			if attempt > 0 {
+				time.Sleep(200 * time.Millisecond)
+			}
+			editCtx, editCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			editErr = g.client.editMessage(editCtx, token, approvedText, [][]gateButton{{{Text: "Revoke now", Action: "revoke"}}})
+			editCancel()
+			if editErr == nil {
+				break
 			}
 		}
 		g.editMu.Unlock()
 
 		if editErr != nil {
-			g.mu.Lock()
-			if g.leaseToken == token {
-				g.leaseUntil = time.Time{}
-				g.leaseReason = ""
-				g.leaseToken = ""
-			}
-			g.mu.Unlock()
+			clearPending()
 			delCtx, delCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_ = g.client.deleteToken(delCtx, token)
 			delCancel()
@@ -295,12 +282,22 @@ func (g *Gate) RequestAccess(ctx context.Context, reason string) (Status, error)
 			return g.Status(), fmt.Errorf("failed to activate lease revoke button: %w", editErr)
 		}
 
+		g.mu.Lock()
+		g.leaseUntil = expiresAt
+		g.leaseReason = reason
+		g.leaseToken = token
+		g.pending = false
+		g.pendingReason = ""
+		g.mu.Unlock()
+
 		g.audit("access_decision", fmt.Sprintf("Approved for %s", dur), reason, 200)
 		go g.watchRevoke(token, dur)
 		return g.Status(), nil
 
 	default:
 		g.mu.Lock()
+		g.pending = false
+		g.pendingReason = ""
 		g.cooldownUntil = g.now().Add(g.denyCooldown)
 		g.mu.Unlock()
 		g.audit("access_decision", "Denied via Telegram", reason, 403)
@@ -335,9 +332,10 @@ func (g *Gate) watchRevoke(token string, dur time.Duration) {
 	}
 	// Clean up buttons when lease expires naturally if still the active token.
 	g.mu.Lock()
-	stillThis := g.leaseToken == token && !g.now().Before(g.leaseUntil)
+	stillThis := g.leaseToken == token
 	reason := g.leaseReason
 	if stillThis {
+		g.leaseUntil = time.Time{}
 		g.leaseToken = ""
 		g.leaseReason = ""
 	}
