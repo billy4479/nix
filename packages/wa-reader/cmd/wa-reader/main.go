@@ -75,7 +75,7 @@ Commands:
   status                                           Check lease and WhatsApp connection status
   unread   [--since 24h] [--limit 50] [--reason]   List unread chats (max limit 200)
   chats    [--limit 50] [--reason]                 List recent chats (max limit 500)
-  messages <chat-jid> [--limit 50] [--since 24h] [--before <ts>] [--unread-only] [--reason]
+  messages <chat-jid> [--limit 50] [--since 24h] [--before <ts>] [--unread-only] [--format json|text] [--reason]
                                                    Read messages from a chat (max limit 500)
   search   <query> [--chat <jid>] [--limit 30] [--reason]
                                                    Full-text search across messages (max limit 200)
@@ -130,15 +130,22 @@ func cmdChats(c *apiClient, args []string) error {
 func cmdMessages(c *apiClient, args []string) error {
 	jid, rest, err := popPositional(args)
 	if err != nil {
-		return errors.New("usage: wa-reader messages <chat-jid> [--limit 50] [--since 24h] [--before <ts>] [--unread-only] [--reason ...]")
+		return errors.New("usage: wa-reader messages <chat-jid> [--limit 50] [--since 24h] [--before <ts>] [--unread-only] [--format json|text] [--reason ...]")
 	}
 	fs := flag.NewFlagSet("messages", flag.ExitOnError)
 	limit := fs.Int("limit", 50, "max messages to return (max 500)")
 	since := fs.String("since", "", "filter messages since duration, RFC3339, or unix timestamp")
 	before := fs.String("before", "", "filter messages strictly before RFC3339, unix timestamp, or duration")
 	unreadOnly := fs.Bool("unread-only", false, "return only the latest unread messages")
+	format := fs.String("format", "json", "output format: json or text")
 	reason := fs.String("reason", "Read WhatsApp chat messages", "reason shown in Telegram approval")
 	_ = fs.Parse(rest)
+
+	switch *format {
+	case "json", "text":
+	default:
+		return fmt.Errorf("invalid --format %q (must be json or text)", *format)
+	}
 
 	q := url.Values{}
 	q.Set("limit", strconv.Itoa(*limit))
@@ -155,6 +162,9 @@ func cmdMessages(c *apiClient, args []string) error {
 	body, _, err := c.doGET(path, *reason, true)
 	if err != nil {
 		return err
+	}
+	if *format == "text" {
+		return writeMessagesText(os.Stdout, body, time.Local)
 	}
 	return writePrettyJSON(os.Stdout, body)
 }
@@ -293,4 +303,92 @@ func writePrettyJSON(w io.Writer, raw []byte) error {
 func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b
+}
+
+type cliMessage struct {
+	ID                string `json:"id"`
+	SenderJID         string `json:"sender_jid"`
+	SenderName        string `json:"sender_name"`
+	FromMe            bool   `json:"from_me"`
+	Timestamp         int64  `json:"timestamp"`
+	Text              string `json:"text"`
+	MediaType         string `json:"media_type"`
+	MediaCaption      string `json:"media_caption"`
+	MediaFilename     string `json:"media_filename"`
+	MediaDurationSecs int    `json:"media_duration_secs"`
+	QuotedText        string `json:"quoted_text"`
+}
+
+func writeMessagesText(w io.Writer, raw []byte, loc *time.Location) error {
+	var resp struct {
+		Messages []cliMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return err
+	}
+	if loc == nil {
+		loc = time.Local
+	}
+	for _, m := range resp.Messages {
+		ts := time.Unix(m.Timestamp, 0).In(loc).Format("2006-01-02 15:04")
+		sender := m.SenderName
+		if m.FromMe {
+			sender = "[me]"
+		} else if sender == "" {
+			sender = m.SenderJID
+		}
+
+		var header strings.Builder
+		fmt.Fprintf(&header, "[%s] %s", ts, sender)
+		if m.QuotedText != "" {
+			fmt.Fprintf(&header, " (replying to: %q)", truncateSingleLine(m.QuotedText, 80))
+		}
+
+		var parts []string
+		if m.MediaType != "" {
+			parts = append(parts, formatMediaTag(m))
+			if cap := singleLine(m.MediaCaption); cap != "" {
+				parts = append(parts, cap)
+			}
+		}
+		if txt := singleLine(m.Text); txt != "" {
+			parts = append(parts, txt)
+		}
+
+		if _, err := fmt.Fprintf(w, "%s: %s\n", header.String(), strings.Join(parts, " ")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func formatMediaTag(m cliMessage) string {
+	var b strings.Builder
+	b.WriteByte('[')
+	b.WriteString(m.MediaType)
+	if m.MediaType == "document" && m.MediaFilename != "" {
+		b.WriteString(": ")
+		b.WriteString(singleLine(m.MediaFilename))
+	} else if m.MediaDurationSecs > 0 {
+		fmt.Fprintf(&b, " %ds", m.MediaDurationSecs)
+	}
+	if m.ID != "" && m.MediaType != "sticker" {
+		b.WriteString(" id:")
+		b.WriteString(m.ID)
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+func singleLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func truncateSingleLine(s string, max int) string {
+	s = singleLine(s)
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max-1]) + "…"
 }
