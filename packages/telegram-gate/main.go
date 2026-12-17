@@ -94,6 +94,9 @@ func main() {
 		srv := &http.Server{
 			Handler:           newClientHandler(broker, nl.name),
 			ReadHeaderTimeout: 10 * time.Second,
+			BaseContext: func(net.Listener) context.Context {
+				return ctx
+			},
 		}
 		servers = append(servers, srv)
 		wg.Add(1)
