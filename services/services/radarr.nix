@@ -68,7 +68,10 @@ in
     web = {
       port = 7878;
       access = "admin-only";
-      integrationClients = [ "seerr" ];
+      integrationClients = [
+        "bazarr"
+        "seerr"
+      ];
       probe.path = "/ping";
     };
   };

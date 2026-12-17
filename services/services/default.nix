@@ -20,6 +20,7 @@
     ./radarr.nix
     ./jackett.nix
     ./sonarr.nix
+    ./bazarr.nix
     ./byparr.nix
     ./mircrewrr.nix
 
