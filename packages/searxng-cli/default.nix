@@ -1,47 +1,40 @@
 {
   lib,
-  openssl,
-  pkg-config,
-  rustPlatform,
-  fetchFromGitea,
+  python3,
+  runCommand,
+  stdenvNoCC,
 }:
-
-rustPlatform.buildRustPackage {
-  pname = "searxng-cli";
-  version = "0.1.0";
-
-  src = fetchFromGitea {
-    domain = "codeberg.org";
-    owner = "slundi";
-    repo = "searxng";
-    rev = "5fbf5ccd9a9386bc5d016bfa80a7d68e71e3ce89";
-    hash = "sha256-L41yUfOvkRTLlfLYZvKV8xvc3ANUSNl6UpYBiBKn3rI=";
+let
+  sources = lib.fileset.toSource {
+    root = ./.;
+    fileset = ./searxng.py;
   };
+in
+stdenvNoCC.mkDerivation {
+  pname = "searxng-cli";
+  version = "0.2.0";
+  src = sources;
 
-  cargoLock.lockFile = ./Cargo.lock;
+  buildInputs = [ python3 ];
 
-  patches = [
-    ./fix-response-deserialization.patch
-    ./compact-output.patch
-    ./default-compact.patch
-    ./english-output.patch
-    ./limit-option.patch
-    ./env-config.patch
-    ./search-only-cli.patch
-  ];
-
-  postPatch = # sh
+  installPhase = # sh
     ''
-      cp ${./Cargo.lock} Cargo.lock
+      runHook preInstall
+      install -Dm755 searxng.py "$out/bin/searxng"
+      runHook postInstall
     '';
 
-  nativeBuildInputs = [ pkg-config ];
-  buildInputs = [ openssl ];
+  passthru.tests.unit =
+    runCommand "searxng-cli-tests" { nativeBuildInputs = [ python3 ]; } # sh
+      ''
+        cp ${./searxng.py} searxng.py
+        cp ${./test_searxng.py} test_searxng.py
+        python3 -m unittest -v
+        touch "$out"
+      '';
 
   meta = {
-    description = "Asynchronous CLI and client library for SearXNG";
-    homepage = "https://codeberg.org/slundi/searxng";
-    license = lib.licenses.asl20;
+    description = "Minimal Python CLI for SearXNG";
     mainProgram = "searxng";
   };
 }
