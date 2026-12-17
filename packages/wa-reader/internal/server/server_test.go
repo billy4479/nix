@@ -101,3 +101,17 @@ func TestRouteIsolationAndLeaseGating(t *testing.T) {
 		t.Fatalf("expected >= 6 audit entries, got %d (err=%v)", len(audit), err)
 	}
 }
+
+func TestParseTimeParam(t *testing.T) {
+	ts, err := parseTimeParam("before", "1700000000")
+	if err != nil || ts != 1700000000 {
+		t.Fatalf("unix parse: ts=%d err=%v", ts, err)
+	}
+	ts, err = parseTimeParam("before", "2026-12-17T10:00:00Z")
+	if err != nil || ts != time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC).Unix() {
+		t.Fatalf("RFC3339 parse: ts=%d err=%v", ts, err)
+	}
+	if _, err := parseTimeParam("before", "not-a-time"); err == nil {
+		t.Fatalf("expected error for invalid time param")
+	}
+}

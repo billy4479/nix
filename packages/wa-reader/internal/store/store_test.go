@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -70,7 +71,7 @@ func TestStoreUnreadAndSearch(t *testing.T) {
 	if err := st.UpsertReaction("m1", "999@s.whatsapp.net", "🍕"); err != nil {
 		t.Fatalf("UpsertReaction: %v", err)
 	}
-	msgs, err := st.ListMessages("123@s.whatsapp.net", 10, 0, false)
+	msgs, err := st.ListMessages("123@s.whatsapp.net", 10, 0, 0, false)
 	if err != nil || len(msgs) != 2 {
 		t.Fatalf("ListMessages: err=%v len=%d", err, len(msgs))
 	}
@@ -165,7 +166,7 @@ func TestLIDResolutionAndBackfill(t *testing.T) {
 	}
 
 	// Read-time resolution should resolve the already-stored message even before backfill.
-	msgs, err := st.ListMessages(groupJID, 10, 0, false)
+	msgs, err := st.ListMessages(groupJID, 10, 0, 0, false)
 	if err != nil || len(msgs) != 1 {
 		t.Fatalf("ListMessages: err=%v len=%d", err, len(msgs))
 	}
@@ -193,5 +194,63 @@ func TestLIDResolutionAndBackfill(t *testing.T) {
 	unresolved, err = st.ListUnresolvedLIDs()
 	if err != nil || len(unresolved) != 0 {
 		t.Fatalf("expected 0 unresolved LIDs after backfill, got %v (err=%v)", unresolved, err)
+	}
+}
+
+func TestLimitClampingAndBeforePagination(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "messages.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer st.Close()
+
+	chatJID := "123@s.whatsapp.net"
+	for i := 1; i <= 70; i++ {
+		if err := st.UpsertMessage(Message{
+			ID:         fmt.Sprintf("m%03d", i),
+			ChatJID:    chatJID,
+			SenderJID:  chatJID,
+			SenderName: "Alice",
+			Timestamp:  int64(1000 + i),
+			Text:       fmt.Sprintf("msg %d", i),
+		}, nil, false); err != nil {
+			t.Fatalf("UpsertMessage %d: %v", i, err)
+		}
+	}
+
+	// Passing limit > MaxMessagesLimit must clamp to MaxMessagesLimit (not fall back to 50).
+	all, err := st.ListMessages(chatJID, 9999, 0, 0, false)
+	if err != nil {
+		t.Fatalf("ListMessages(9999): %v", err)
+	}
+	if len(all) != 70 {
+		t.Fatalf("expected 70 messages when limit=9999 (clamped to 500), got %d", len(all))
+	}
+
+	// Limit <= 0 falls back to default (50).
+	def, err := st.ListMessages(chatJID, 0, 0, 0, false)
+	if err != nil || len(def) != DefaultLimit {
+		t.Fatalf("expected %d messages for limit=0, got %d (err=%v)", DefaultLimit, len(def), err)
+	}
+
+	// Before pagination returns messages strictly older than beforeUnix in chronological order.
+	page, err := st.ListMessages(chatJID, 10, 0, 1025, false)
+	if err != nil {
+		t.Fatalf("ListMessages before=1025: %v", err)
+	}
+	if len(page) != 10 {
+		t.Fatalf("expected 10 messages, got %d", len(page))
+	}
+	if page[0].Timestamp != 1015 || page[9].Timestamp != 1024 {
+		t.Fatalf("expected timestamps [1015..1024], got [%d..%d]", page[0].Timestamp, page[9].Timestamp)
+	}
+
+	// Combining since and before returns the bounded window [1020, 1025).
+	win, err := st.ListMessages(chatJID, 50, 1020, 1025, false)
+	if err != nil {
+		t.Fatalf("ListMessages window: %v", err)
+	}
+	if len(win) != 5 || win[0].Timestamp != 1020 || win[4].Timestamp != 1024 {
+		t.Fatalf("expected 5 messages [1020..1024], got len=%d", len(win))
 	}
 }

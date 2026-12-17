@@ -213,7 +213,7 @@ func (s *Server) handleAccessRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUnread(w http.ResponseWriter, r *http.Request) {
-	sinceUnix, err := parseSince(r.URL.Query().Get("since"))
+	sinceUnix, err := parseTimeParam("since", r.URL.Query().Get("since"))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -243,14 +243,19 @@ func (s *Server) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing chat jid"})
 		return
 	}
-	sinceUnix, err := parseSince(r.URL.Query().Get("since"))
+	sinceUnix, err := parseTimeParam("since", r.URL.Query().Get("since"))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	limit := parseInt(r.URL.Query().Get("limit"), 50)
+	beforeUnix, err := parseTimeParam("before", r.URL.Query().Get("before"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	limit := parseInt(r.URL.Query().Get("limit"), store.DefaultLimit)
 	unreadOnly := r.URL.Query().Get("unread_only") == "1" || r.URL.Query().Get("unread_only") == "true"
-	msgs, err := s.st.ListMessages(jid, limit, sinceUnix, unreadOnly)
+	msgs, err := s.st.ListMessages(jid, limit, sinceUnix, beforeUnix, unreadOnly)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -310,14 +315,14 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-func parseSince(raw string) (int64, error) {
+func parseTimeParam(name, raw string) (int64, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return 0, nil
 	}
 	if d, err := time.ParseDuration(raw); err == nil {
 		if d < 0 {
-			return 0, fmt.Errorf("since duration must be positive")
+			return 0, fmt.Errorf("%s duration must be positive", name)
 		}
 		return time.Now().Add(-d).Unix(), nil
 	}
@@ -333,7 +338,7 @@ func parseSince(raw string) (int64, error) {
 	if unix, err := strconv.ParseInt(raw, 10, 64); err == nil && unix > 0 {
 		return unix, nil
 	}
-	return 0, fmt.Errorf("invalid since value %q (use duration like 24h, 7d, or RFC3339)", raw)
+	return 0, fmt.Errorf("invalid %s value %q (use duration like 24h, 7d, RFC3339, or unix timestamp)", name, raw)
 }
 
 func parseInt(raw string, def int) int {

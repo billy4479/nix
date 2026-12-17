@@ -13,6 +13,27 @@ import (
 
 var mentionDigitsRe = regexp.MustCompile(`@([0-9]{10,20})\b`)
 
+const (
+	DefaultLimit       = 50
+	DefaultSearchLimit = 30
+	DefaultAuditLimit  = 100
+	MaxMessagesLimit   = 500
+	MaxChatsLimit      = 500
+	MaxUnreadLimit     = 200
+	MaxSearchLimit     = 200
+	MaxAuditLimit      = 500
+)
+
+func clampLimit(limit, def, max int) int {
+	if limit <= 0 {
+		return def
+	}
+	if limit > max {
+		return max
+	}
+	return limit
+}
+
 type Store struct {
 	db *sql.DB
 }
@@ -531,9 +552,7 @@ func (s *Store) UpsertReaction(targetMsgID, senderJID, emoji string) error {
 }
 
 func (s *Store) ListUnreadChats(sinceUnix int64, limit int) ([]Chat, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
+	limit = clampLimit(limit, DefaultLimit, MaxUnreadLimit)
 	var rows *sql.Rows
 	var err error
 	if sinceUnix > 0 {
@@ -566,9 +585,7 @@ func (s *Store) ListUnreadChats(sinceUnix int64, limit int) ([]Chat, error) {
 }
 
 func (s *Store) ListChats(limit int) ([]Chat, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 50
-	}
+	limit = clampLimit(limit, DefaultLimit, MaxChatsLimit)
 	rows, err := s.db.Query(`
 		SELECT jid, name, is_group, unread_count, last_message_ts, last_message_preview, last_sender_name, muted_until, archived
 		FROM chats
@@ -587,10 +604,8 @@ func (s *Store) ListChats(limit int) ([]Chat, error) {
 	return chats, nil
 }
 
-func (s *Store) ListMessages(chatJID string, limit int, sinceUnix int64, unreadOnly bool) ([]Message, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
+func (s *Store) ListMessages(chatJID string, limit int, sinceUnix, beforeUnix int64, unreadOnly bool) ([]Message, error) {
+	limit = clampLimit(limit, DefaultLimit, MaxMessagesLimit)
 	if unreadOnly {
 		var unread int
 		if err := s.db.QueryRow(`SELECT unread_count FROM chats WHERE jid = ?`, chatJID).Scan(&unread); err != nil {
@@ -607,29 +622,30 @@ func (s *Store) ListMessages(chatJID string, limit int, sinceUnix int64, unreadO
 		}
 	}
 
-	var rows *sql.Rows
-	var err error
+	var conds []string
+	var args []any
+	conds = append(conds, "chat_jid = ?")
+	args = append(args, chatJID)
 	if sinceUnix > 0 {
-		rows, err = s.db.Query(`
-			SELECT id, chat_jid, sender_jid, sender_name, from_me, timestamp,
-				text, media_type, media_mime, media_caption, media_filename,
-				media_duration_secs, media_size, quoted_id, quoted_text, reactions_json
-			FROM messages
-			WHERE chat_jid = ? AND timestamp >= ?
-			ORDER BY timestamp DESC
-			LIMIT ?
-		`, chatJID, sinceUnix, limit)
-	} else {
-		rows, err = s.db.Query(`
-			SELECT id, chat_jid, sender_jid, sender_name, from_me, timestamp,
-				text, media_type, media_mime, media_caption, media_filename,
-				media_duration_secs, media_size, quoted_id, quoted_text, reactions_json
-			FROM messages
-			WHERE chat_jid = ?
-			ORDER BY timestamp DESC
-			LIMIT ?
-		`, chatJID, limit)
+		conds = append(conds, "timestamp >= ?")
+		args = append(args, sinceUnix)
 	}
+	if beforeUnix > 0 {
+		conds = append(conds, "timestamp < ?")
+		args = append(args, beforeUnix)
+	}
+	args = append(args, limit)
+
+	query := `
+		SELECT id, chat_jid, sender_jid, sender_name, from_me, timestamp,
+			text, media_type, media_mime, media_caption, media_filename,
+			media_duration_secs, media_size, quoted_id, quoted_text, reactions_json
+		FROM messages
+		WHERE ` + strings.Join(conds, " AND ") + `
+		ORDER BY timestamp DESC
+		LIMIT ?
+	`
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -648,9 +664,7 @@ func (s *Store) ListMessages(chatJID string, limit int, sinceUnix int64, unreadO
 }
 
 func (s *Store) SearchMessages(query, chatJID string, limit int) ([]Message, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 30
-	}
+	limit = clampLimit(limit, DefaultSearchLimit, MaxSearchLimit)
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return []Message{}, nil
@@ -721,9 +735,7 @@ func (s *Store) AddAudit(kind, summary, detail string, status int) {
 }
 
 func (s *Store) ListAudit(limit int) ([]AuditEntry, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 100
-	}
+	limit = clampLimit(limit, DefaultAuditLimit, MaxAuditLimit)
 	rows, err := s.db.Query(`SELECT id, timestamp, kind, summary, detail, status FROM audit_log ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err

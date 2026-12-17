@@ -84,7 +84,7 @@ func TestResolveSenderNameAndSyncFromWhatsmeow(t *testing.T) {
 	// Syncing from whatsmeow should populate contacts + lid_map and backfill old1.
 	c.syncContactsFromWhatsmeow()
 
-	msgs, err := st.ListMessages(groupJID, 10, 0, false)
+	msgs, err := st.ListMessages(groupJID, 10, 0, 0, false)
 	if err != nil || len(msgs) != 1 {
 		t.Fatalf("ListMessages: err=%v len=%d", err, len(msgs))
 	}
@@ -181,7 +181,7 @@ func TestIngestHistorySyncLIDMappings(t *testing.T) {
 
 	c.ingestHistorySync(evt)
 
-	msgs, err := st.ListMessages(groupJID, 10, 0, false)
+	msgs, err := st.ListMessages(groupJID, 10, 0, 0, false)
 	if err != nil || len(msgs) != 1 {
 		t.Fatalf("ListMessages: err=%v len=%d", err, len(msgs))
 	}

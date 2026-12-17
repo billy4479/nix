@@ -73,12 +73,12 @@ func usage() {
 
 Commands:
   status                                           Check lease and WhatsApp connection status
-  unread   [--since 24h] [--limit 50] [--reason]   List unread chats (or recent with --since)
-  chats    [--limit 50] [--reason]                 List recent chats
-  messages <chat-jid> [--limit 50] [--since 24h] [--unread-only] [--reason]
-                                                   Read messages from a chat
+  unread   [--since 24h] [--limit 50] [--reason]   List unread chats (max limit 200)
+  chats    [--limit 50] [--reason]                 List recent chats (max limit 500)
+  messages <chat-jid> [--limit 50] [--since 24h] [--before <ts>] [--unread-only] [--reason]
+                                                   Read messages from a chat (max limit 500)
   search   <query> [--chat <jid>] [--limit 30] [--reason]
-                                                   Full-text search across messages
+                                                   Full-text search across messages (max limit 200)
   media    <message-id> --out <path> [--reason]    Download media attachment on demand
 
 Environment:
@@ -96,7 +96,7 @@ func cmdStatus(c *apiClient) error {
 func cmdUnread(c *apiClient, args []string) error {
 	fs := flag.NewFlagSet("unread", flag.ExitOnError)
 	since := fs.String("since", "", "include chats active within duration (e.g. 24h, 7d)")
-	limit := fs.Int("limit", 50, "max chats to return")
+	limit := fs.Int("limit", 50, "max chats to return (max 200)")
 	reason := fs.String("reason", "Catch up on unread WhatsApp chats", "reason shown in Telegram approval")
 	_ = fs.Parse(args)
 
@@ -114,7 +114,7 @@ func cmdUnread(c *apiClient, args []string) error {
 
 func cmdChats(c *apiClient, args []string) error {
 	fs := flag.NewFlagSet("chats", flag.ExitOnError)
-	limit := fs.Int("limit", 50, "max chats to return")
+	limit := fs.Int("limit", 50, "max chats to return (max 500)")
 	reason := fs.String("reason", "List WhatsApp chats", "reason shown in Telegram approval")
 	_ = fs.Parse(args)
 
@@ -130,11 +130,12 @@ func cmdChats(c *apiClient, args []string) error {
 func cmdMessages(c *apiClient, args []string) error {
 	jid, rest, err := popPositional(args)
 	if err != nil {
-		return errors.New("usage: wa-reader messages <chat-jid> [--limit 50] [--since 24h] [--unread-only] [--reason ...]")
+		return errors.New("usage: wa-reader messages <chat-jid> [--limit 50] [--since 24h] [--before <ts>] [--unread-only] [--reason ...]")
 	}
 	fs := flag.NewFlagSet("messages", flag.ExitOnError)
-	limit := fs.Int("limit", 50, "max messages to return")
-	since := fs.String("since", "", "filter messages since duration or RFC3339")
+	limit := fs.Int("limit", 50, "max messages to return (max 500)")
+	since := fs.String("since", "", "filter messages since duration, RFC3339, or unix timestamp")
+	before := fs.String("before", "", "filter messages strictly before RFC3339, unix timestamp, or duration")
 	unreadOnly := fs.Bool("unread-only", false, "return only the latest unread messages")
 	reason := fs.String("reason", "Read WhatsApp chat messages", "reason shown in Telegram approval")
 	_ = fs.Parse(rest)
@@ -143,6 +144,9 @@ func cmdMessages(c *apiClient, args []string) error {
 	q.Set("limit", strconv.Itoa(*limit))
 	if *since != "" {
 		q.Set("since", *since)
+	}
+	if *before != "" {
+		q.Set("before", *before)
 	}
 	if *unreadOnly {
 		q.Set("unread_only", "1")
@@ -162,7 +166,7 @@ func cmdSearch(c *apiClient, args []string) error {
 	}
 	fs := flag.NewFlagSet("search", flag.ExitOnError)
 	chat := fs.String("chat", "", "limit search to a specific chat JID")
-	limit := fs.Int("limit", 30, "max messages to return")
+	limit := fs.Int("limit", 30, "max messages to return (max 200)")
 	reason := fs.String("reason", "Search WhatsApp messages", "reason shown in Telegram approval")
 	_ = fs.Parse(rest)
 
