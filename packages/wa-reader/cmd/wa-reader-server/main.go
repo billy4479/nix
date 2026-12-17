@@ -21,8 +21,7 @@ func main() {
 	listenAddr := envOr("WA_READER_LISTEN", ":4480")
 	dataDir := envOr("WA_READER_DATA_DIR", "/data")
 	adminProxyIPs := strings.Split(envOr("WA_READER_ADMIN_PROXY_IPS", "10.0.1.6"), ",")
-	tgToken := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
-	tgChatID := strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID"))
+	gateSocket := strings.TrimSpace(os.Getenv("TELEGRAM_GATE_SOCKET"))
 
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		log.Fatalf("create data dir %s: %v", dataDir, err)
@@ -45,11 +44,9 @@ func main() {
 	waClient.Start(ctx)
 
 	g := gate.New(gate.Config{
-		BotToken: tgToken,
-		ChatID:   tgChatID,
-		Audit:    st.AddAudit,
+		GateSocket: gateSocket,
+		Audit:      st.AddAudit,
 	})
-	go g.RunPoller(ctx)
 
 	srv := server.New(st, g, waClient, adminProxyIPs)
 	httpSrv := &http.Server{
@@ -65,7 +62,7 @@ func main() {
 		_ = httpSrv.Shutdown(shutCtx)
 	}()
 
-	log.Printf("wa-reader-server listening on %s (data=%s, telegram=%v)", listenAddr, dataDir, tgToken != "" && tgChatID != "")
+	log.Printf("wa-reader-server listening on %s (data=%s, telegram_gate=%v)", listenAddr, dataDir, gateSocket != "")
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("http server error: %v", err)
 	}

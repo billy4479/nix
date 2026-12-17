@@ -3,14 +3,12 @@ package gate
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"io"
-	"log"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -22,7 +20,7 @@ var (
 	ErrCooldown       = errors.New("approval recently denied; please wait before retrying")
 	ErrDenied         = errors.New("access request denied")
 	ErrTimedOut       = errors.New("approval request timed out")
-	ErrNoTelegram     = errors.New("telegram approval bot is not configured")
+	ErrNoTelegram     = errors.New("telegram approval gate is not configured")
 )
 
 type AuditFunc func(kind, summary, detail string, status int)
@@ -38,38 +36,25 @@ type Status struct {
 	TelegramActive bool      `json:"telegram_active"`
 }
 
-type pendingRequest struct {
-	id        string
-	reason    string
-	msgID     int64
-	createdAt time.Time
-	resultCh  chan decision
-}
-
-type decision struct {
-	approved bool
-	duration time.Duration
-}
-
 type Gate struct {
 	mu            sync.Mutex
+	editMu        sync.Mutex
 	now           func() time.Time
 	audit         AuditFunc
-	tg            *telegramClient
+	client        *gateClient
 	denyCooldown  time.Duration
 	requestTTL    time.Duration
 	leaseUntil    time.Time
 	leaseReason   string
-	leaseMsgID    int64
-	leaseID       string
+	leaseToken    string
 	cooldownUntil time.Time
-	pending       *pendingRequest
+	pending       bool
+	pendingReason string
 }
 
 type Config struct {
-	BotToken     string
-	ChatID       string
-	APIBaseURL   string // optional, defaults to https://api.telegram.org
+	GateSocket   string // Unix socket path for telegram-gate
+	GateBaseURL  string // optional HTTP base URL override (used in tests)
 	DenyCooldown time.Duration
 	RequestTTL   time.Duration
 	Audit        AuditFunc
@@ -93,49 +78,16 @@ func New(cfg Config) *Gate {
 	if audit == nil {
 		audit = func(string, string, string, int) {}
 	}
-	var tg *telegramClient
-	if strings.TrimSpace(cfg.BotToken) != "" && strings.TrimSpace(cfg.ChatID) != "" {
-		tg = newTelegramClient(strings.TrimSpace(cfg.BotToken), strings.TrimSpace(cfg.ChatID), cfg.APIBaseURL)
+	var client *gateClient
+	if strings.TrimSpace(cfg.GateSocket) != "" || strings.TrimSpace(cfg.GateBaseURL) != "" {
+		client = newGateClient(strings.TrimSpace(cfg.GateSocket), strings.TrimSpace(cfg.GateBaseURL))
 	}
 	return &Gate{
 		now:          nowFn,
 		audit:        audit,
-		tg:           tg,
+		client:       client,
 		denyCooldown: cooldown,
 		requestTTL:   reqTTL,
-	}
-}
-
-func (g *Gate) RunPoller(ctx context.Context) {
-	if g.tg == nil {
-		return
-	}
-	var offset int64
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		updates, err := g.tg.getUpdates(ctx, offset, 25)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			log.Printf("telegram getUpdates error: %v", err)
-			select {
-			case <-time.After(3 * time.Second):
-			case <-ctx.Done():
-				return
-			}
-			continue
-		}
-		for _, u := range updates {
-			if u.UpdateID >= offset {
-				offset = u.UpdateID + 1
-			}
-			if u.CallbackQuery != nil {
-				g.handleCallback(ctx, u.CallbackQuery)
-			}
-		}
 	}
 }
 
@@ -150,7 +102,7 @@ func (g *Gate) Status() Status {
 	defer g.mu.Unlock()
 	now := g.now()
 	st := Status{
-		TelegramActive: g.tg != nil,
+		TelegramActive: g.client != nil,
 	}
 	if now.Before(g.leaseUntil) {
 		st.Active = true
@@ -158,9 +110,9 @@ func (g *Gate) Status() Status {
 		st.RemainingSecs = int64(g.leaseUntil.Sub(now).Seconds())
 		st.Reason = g.leaseReason
 	}
-	if g.pending != nil {
+	if g.pending {
 		st.Pending = true
-		st.PendingReason = g.pending.reason
+		st.PendingReason = g.pendingReason
 	}
 	if now.Before(g.cooldownUntil) {
 		st.CooldownSecs = int64(g.cooldownUntil.Sub(now).Seconds())
@@ -172,21 +124,24 @@ func (g *Gate) Revoke(source string) bool {
 	g.mu.Lock()
 	now := g.now()
 	wasActive := now.Before(g.leaseUntil)
-	msgID := g.leaseMsgID
+	token := g.leaseToken
 	reason := g.leaseReason
 	g.leaseUntil = time.Time{}
 	g.leaseReason = ""
-	g.leaseMsgID = 0
-	g.leaseID = ""
+	g.leaseToken = ""
 	g.mu.Unlock()
 
 	if wasActive {
 		g.audit("access_revoke", "Lease revoked ("+source+")", reason, 200)
-		if g.tg != nil && msgID != 0 {
+		if g.client != nil && token != "" {
+			g.editMu.Lock()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
 			text := fmt.Sprintf("<b>WhatsApp read-only access revoked</b> (%s)\nReason: %s", html.EscapeString(source), html.EscapeString(reason))
-			_ = g.tg.editMessage(ctx, msgID, text, nil)
+			if err := g.client.editMessage(ctx, token, text, nil); err != nil {
+				_ = g.client.deleteToken(ctx, token)
+			}
+			cancel()
+			g.editMu.Unlock()
 		}
 	}
 	return wasActive
@@ -197,8 +152,8 @@ func (g *Gate) RequestAccess(ctx context.Context, reason string) (Status, error)
 	if reason == "" {
 		reason = "Read WhatsApp messages"
 	}
-	if len(reason) > 200 {
-		reason = reason[:200]
+	if runes := []rune(reason); len(runes) > 200 {
+		reason = string(runes[:200])
 	}
 
 	g.mu.Lock()
@@ -209,12 +164,12 @@ func (g *Gate) RequestAccess(ctx context.Context, reason string) (Status, error)
 			ExpiresAt:      g.leaseUntil,
 			RemainingSecs:  int64(g.leaseUntil.Sub(now).Seconds()),
 			Reason:         g.leaseReason,
-			TelegramActive: g.tg != nil,
+			TelegramActive: g.client != nil,
 		}
 		g.mu.Unlock()
 		return st, nil
 	}
-	if g.tg == nil {
+	if g.client == nil {
 		g.mu.Unlock()
 		return Status{}, ErrNoTelegram
 	}
@@ -223,20 +178,20 @@ func (g *Gate) RequestAccess(ctx context.Context, reason string) (Status, error)
 		g.audit("access_request", "Blocked by denial cooldown", reason, 429)
 		return g.Status(), ErrCooldown
 	}
-	if g.pending != nil {
+	if g.pending {
 		g.mu.Unlock()
 		return g.Status(), ErrAlreadyPending
 	}
-
-	reqID := randomToken()
-	req := &pendingRequest{
-		id:        reqID,
-		reason:    reason,
-		createdAt: now,
-		resultCh:  make(chan decision, 1),
-	}
-	g.pending = req
+	g.pending = true
+	g.pendingReason = reason
 	g.mu.Unlock()
+
+	clearPending := func() {
+		g.mu.Lock()
+		g.pending = false
+		g.pendingReason = ""
+		g.mu.Unlock()
+	}
 
 	g.audit("access_request", "Requested Telegram approval", reason, 202)
 
@@ -244,82 +199,47 @@ func (g *Gate) RequestAccess(ctx context.Context, reason string) (Status, error)
 		"<b>WhatsApp read-only access requested</b>\nReason: %s\n\nTap below to allow temporary read-only access:",
 		html.EscapeString(reason),
 	)
-	keyboard := [][]inlineButton{
+	buttons := [][]gateButton{
 		{
-			{Text: "Approve 5m", CallbackData: "approve5:" + reqID},
-			{Text: "Approve 15m", CallbackData: "approve15:" + reqID},
+			{Text: "Approve 5m", Action: "approve5"},
+			{Text: "Approve 15m", Action: "approve15"},
 		},
 		{
-			{Text: "Deny", CallbackData: "deny:" + reqID},
+			{Text: "Deny", Action: "deny"},
 		},
 	}
 
 	sendCtx, sendCancel := context.WithTimeout(ctx, 10*time.Second)
-	msgID, err := g.tg.sendMessage(sendCtx, text, keyboard)
+	token, err := g.client.sendMessage(sendCtx, text, buttons)
 	sendCancel()
 	if err != nil {
-		g.mu.Lock()
-		if g.pending == req {
-			g.pending = nil
-		}
-		g.mu.Unlock()
+		clearPending()
 		g.audit("access_decision", "Telegram send failed", err.Error(), 502)
 		return g.Status(), fmt.Errorf("failed to send telegram approval: %w", err)
 	}
 
-	g.mu.Lock()
-	if g.pending == req {
-		req.msgID = msgID
-	}
-	g.mu.Unlock()
-
-	timer := time.NewTimer(g.requestTTL)
-	defer timer.Stop()
-
-	select {
-	case dec := <-req.resultCh:
-		if !dec.approved {
-			return g.Status(), ErrDenied
+	action, err := g.client.waitAction(ctx, token, g.requestTTL)
+	clearPending()
+	if err != nil {
+		why := "timed out"
+		retErr := ErrTimedOut
+		if !errors.Is(err, errGateTimeout) {
+			if ctx.Err() != nil {
+				why = "client cancelled"
+				retErr = ctx.Err()
+			} else {
+				why = "failed"
+				retErr = err
+			}
 		}
-		return g.Status(), nil
-	case <-timer.C:
-		g.expirePending(req, "timed out")
-		return g.Status(), ErrTimedOut
-	case <-ctx.Done():
-		g.expirePending(req, "client cancelled")
-		return g.Status(), ctx.Err()
+		g.audit("access_decision", "Approval request "+why, reason, 408)
+		editCtx, editCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer editCancel()
+		if err := g.client.editMessage(editCtx, token, fmt.Sprintf("<b>WhatsApp access request %s</b>\nReason: %s", html.EscapeString(why), html.EscapeString(reason)), nil); err != nil {
+			_ = g.client.deleteToken(editCtx, token)
+		}
+		return g.Status(), retErr
 	}
-}
-
-func (g *Gate) expirePending(req *pendingRequest, why string) {
-	g.mu.Lock()
-	if g.pending != req {
-		g.mu.Unlock()
-		return
-	}
-	msgID := req.msgID
-	reason := req.reason
-	g.pending = nil
-	g.mu.Unlock()
-
-	g.audit("access_decision", "Approval request "+why, reason, 408)
-	if g.tg != nil && msgID != 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		text := fmt.Sprintf("<b>WhatsApp access request %s</b>\nReason: %s", html.EscapeString(why), html.EscapeString(reason))
-		_ = g.tg.editMessage(ctx, msgID, text, nil)
-	}
-}
-
-func (g *Gate) handleCallback(ctx context.Context, cb *tgCallbackQuery) {
-	if cb.Message == nil || fmt.Sprintf("%d", cb.Message.Chat.ID) != g.tg.chatID {
-		return
-	}
-	parts := strings.SplitN(cb.Data, ":", 2)
-	if len(parts) != 2 {
-		return
-	}
-	action, id := parts[0], parts[1]
 
 	switch action {
 	case "approve5", "approve15":
@@ -328,132 +248,162 @@ func (g *Gate) handleCallback(ctx context.Context, cb *tgCallbackQuery) {
 			dur = 15 * time.Minute
 		}
 		g.mu.Lock()
-		req := g.pending
-		if req == nil || req.id != id {
-			g.mu.Unlock()
-			_ = g.tg.answerCallback(ctx, cb.ID, "Request already expired or handled")
-			return
-		}
-		now := g.now()
-		g.pending = nil
-		g.leaseUntil = now.Add(dur)
-		g.leaseReason = req.reason
-		g.leaseMsgID = cb.Message.MessageID
-		g.leaseID = req.id
-		expiresAt := g.leaseUntil
-		reason := req.reason
+		expiresAt := g.now().Add(dur)
+		g.leaseUntil = expiresAt
+		g.leaseReason = reason
+		g.leaseToken = token
 		g.mu.Unlock()
 
 		g.audit("access_decision", fmt.Sprintf("Approved for %s", dur), reason, 200)
-		_ = g.tg.answerCallback(ctx, cb.ID, fmt.Sprintf("Approved for %s", dur))
-		text := fmt.Sprintf(
-			"<b>WhatsApp read-only access approved</b> (%s)\nReason: %s\nExpires at: %s",
-			dur,
-			html.EscapeString(reason),
-			expiresAt.Format("15:04:05 MST"),
-		)
-		revokeKB := [][]inlineButton{{{Text: "Revoke now", CallbackData: "revoke:" + id}}}
-		_ = g.tg.editMessage(ctx, cb.Message.MessageID, text, revokeKB)
-		select {
-		case req.resultCh <- decision{approved: true, duration: dur}:
-		default:
-		}
-
-	case "deny":
+		g.editMu.Lock()
 		g.mu.Lock()
-		req := g.pending
-		if req == nil || req.id != id {
-			g.mu.Unlock()
-			_ = g.tg.answerCallback(ctx, cb.ID, "Request already expired or handled")
-			return
+		stillCurrent := g.leaseToken == token
+		g.mu.Unlock()
+		if stillCurrent {
+			editCtx, editCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			approvedText := fmt.Sprintf(
+				"<b>WhatsApp read-only access approved</b> (%s)\nReason: %s\nExpires at: %s",
+				dur,
+				html.EscapeString(reason),
+				expiresAt.Format("15:04:05 MST"),
+			)
+			_ = g.client.editMessage(editCtx, token, approvedText, [][]gateButton{{{Text: "Revoke now", Action: "revoke"}}})
+			editCancel()
 		}
-		g.pending = nil
+		g.editMu.Unlock()
+
+		go g.watchRevoke(token, dur)
+		return g.Status(), nil
+
+	default:
+		g.mu.Lock()
 		g.cooldownUntil = g.now().Add(g.denyCooldown)
-		reason := req.reason
 		g.mu.Unlock()
-
 		g.audit("access_decision", "Denied via Telegram", reason, 403)
-		_ = g.tg.answerCallback(ctx, cb.ID, "Denied")
-		text := fmt.Sprintf("<b>WhatsApp access request denied</b>\nReason: %s", html.EscapeString(reason))
-		_ = g.tg.editMessage(ctx, cb.Message.MessageID, text, nil)
-		select {
-		case req.resultCh <- decision{approved: false}:
-		default:
+		editCtx, editCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer editCancel()
+		if err := g.client.editMessage(editCtx, token, fmt.Sprintf("<b>WhatsApp access request denied</b>\nReason: %s", html.EscapeString(reason)), nil); err != nil {
+			_ = g.client.deleteToken(editCtx, token)
 		}
-
-	case "revoke":
-		g.mu.Lock()
-		matches := g.leaseID == id && g.now().Before(g.leaseUntil)
-		g.mu.Unlock()
-		if !matches {
-			_ = g.tg.answerCallback(ctx, cb.ID, "Lease already expired or revoked")
-			return
-		}
-		g.Revoke("telegram")
-		_ = g.tg.answerCallback(ctx, cb.ID, "Access revoked")
+		return g.Status(), ErrDenied
 	}
 }
 
-func randomToken() string {
-	var b [8]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
+func (g *Gate) watchRevoke(token string, dur time.Duration) {
+	action, err := g.client.waitAction(context.Background(), token, dur)
+	if err == nil && action == "revoke" {
+		g.mu.Lock()
+		matches := g.leaseToken == token && g.now().Before(g.leaseUntil)
+		g.mu.Unlock()
+		if matches {
+			g.Revoke("telegram")
+		}
+		return
+	}
+	if err != nil && !errors.Is(err, errGateTimeout) {
+		g.mu.Lock()
+		matches := g.leaseToken == token && g.now().Before(g.leaseUntil)
+		g.mu.Unlock()
+		if matches {
+			g.Revoke("gate-disconnected")
+		}
+		return
+	}
+	// Clean up buttons when lease expires naturally if still the active token.
+	g.mu.Lock()
+	stillThis := g.leaseToken == token && !g.now().Before(g.leaseUntil)
+	reason := g.leaseReason
+	if stillThis {
+		g.leaseToken = ""
+		g.leaseReason = ""
+	}
+	g.mu.Unlock()
+	if stillThis {
+		g.editMu.Lock()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := g.client.editMessage(ctx, token, fmt.Sprintf("<b>WhatsApp read-only access expired</b>\nReason: %s", html.EscapeString(reason)), nil); err != nil {
+			_ = g.client.deleteToken(ctx, token)
+		}
+		cancel()
+		g.editMu.Unlock()
+	}
 }
 
-// --- Minimal Telegram Bot API client ---
+// --- telegram-gate HTTP-over-Unix-socket client ---
 
-type telegramClient struct {
-	token   string
-	chatID  string
+var (
+	errGateTimeout = errors.New("telegram-gate wait timed out")
+	errGateClosed  = errors.New("telegram-gate token closed")
+)
+
+type gateButton struct {
+	Text   string `json:"text"`
+	Action string `json:"action"`
+}
+
+type gateClient struct {
 	baseURL string
 	http    *http.Client
 }
 
-type inlineButton struct {
-	Text         string `json:"text"`
-	CallbackData string `json:"callback_data"`
-}
-
-type tgUpdate struct {
-	UpdateID      int64            `json:"update_id"`
-	CallbackQuery *tgCallbackQuery `json:"callback_query"`
-}
-
-type tgCallbackQuery struct {
-	ID      string     `json:"id"`
-	Data    string     `json:"data"`
-	Message *tgMessage `json:"message"`
-}
-
-type tgMessage struct {
-	MessageID int64 `json:"message_id"`
-	Chat      struct {
-		ID int64 `json:"id"`
-	} `json:"chat"`
-}
-
-func newTelegramClient(token, chatID, baseURL string) *telegramClient {
+func newGateClient(socketPath, baseURL string) *gateClient {
+	transport := &http.Transport{}
 	if baseURL == "" {
-		baseURL = "https://api.telegram.org"
+		baseURL = "http://telegram-gate"
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", socketPath)
+		}
 	}
-	return &telegramClient{
-		token:   token,
-		chatID:  chatID,
+	return &gateClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    &http.Client{Timeout: 40 * time.Second},
+		http:    &http.Client{Transport: transport},
 	}
 }
 
-func (c *telegramClient) endpoint(method string) string {
-	return fmt.Sprintf("%s/bot%s/%s", c.baseURL, c.token, method)
+func (c *gateClient) sendMessage(ctx context.Context, htmlText string, buttons [][]gateButton) (string, error) {
+	raw, err := json.Marshal(map[string]any{
+		"html":    htmlText,
+		"buttons": buttons,
+	})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1/messages", bytes.NewReader(raw))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("telegram-gate send HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var out struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", err
+	}
+	return out.Token, nil
 }
 
-func (c *telegramClient) call(ctx context.Context, method string, payload any, out any) error {
-	body, err := json.Marshal(payload)
+func (c *gateClient) editMessage(ctx context.Context, token, htmlText string, buttons [][]gateButton) error {
+	raw, err := json.Marshal(map[string]any{
+		"html":    htmlText,
+		"buttons": buttons,
+	})
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(method), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1/messages/"+token+"/edit", bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}
@@ -463,71 +413,56 @@ func (c *telegramClient) call(ctx context.Context, method string, payload any, o
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return err
-	}
-	var envelope struct {
-		OK          bool            `json:"ok"`
-		Description string          `json:"description"`
-		Result      json.RawMessage `json:"result"`
-	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return fmt.Errorf("telegram %s: decode response (status %d): %w", method, resp.StatusCode, err)
-	}
-	if !envelope.OK {
-		return fmt.Errorf("telegram %s: %s", method, envelope.Description)
-	}
-	if out != nil && len(envelope.Result) > 0 {
-		return json.Unmarshal(envelope.Result, out)
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		return fmt.Errorf("telegram-gate edit HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return nil
 }
 
-func (c *telegramClient) sendMessage(ctx context.Context, text string, keyboard [][]inlineButton) (int64, error) {
-	payload := map[string]any{
-		"chat_id":    c.chatID,
-		"text":       text,
-		"parse_mode": "HTML",
+func (c *gateClient) deleteToken(ctx context.Context, token string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseURL+"/v1/messages/"+token, nil)
+	if err != nil {
+		return err
 	}
-	if len(keyboard) > 0 {
-		payload["reply_markup"] = map[string]any{"inline_keyboard": keyboard}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
 	}
-	var msg tgMessage
-	if err := c.call(ctx, "sendMessage", payload, &msg); err != nil {
-		return 0, err
-	}
-	return msg.MessageID, nil
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	return nil
 }
 
-func (c *telegramClient) editMessage(ctx context.Context, msgID int64, text string, keyboard [][]inlineButton) error {
-	payload := map[string]any{
-		"chat_id":    c.chatID,
-		"message_id": msgID,
-		"text":       text,
-		"parse_mode": "HTML",
+func (c *gateClient) waitAction(ctx context.Context, token string, timeout time.Duration) (string, error) {
+	url := fmt.Sprintf("%s/v1/messages/%s/wait?timeout=%s", c.baseURL, token, timeout.String())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
 	}
-	if len(keyboard) > 0 {
-		payload["reply_markup"] = map[string]any{"inline_keyboard": keyboard}
-	} else {
-		payload["reply_markup"] = map[string]any{"inline_keyboard": [][]inlineButton{}}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
 	}
-	return c.call(ctx, "editMessageText", payload, nil)
-}
-
-func (c *telegramClient) answerCallback(ctx context.Context, callbackID, text string) error {
-	return c.call(ctx, "answerCallbackQuery", map[string]any{
-		"callback_query_id": callbackID,
-		"text":              text,
-	}, nil)
-}
-
-func (c *telegramClient) getUpdates(ctx context.Context, offset int64, timeoutSecs int) ([]tgUpdate, error) {
-	var updates []tgUpdate
-	err := c.call(ctx, "getUpdates", map[string]any{
-		"offset":          offset,
-		"timeout":         timeoutSecs,
-		"allowed_updates": []string{"callback_query"},
-	}, &updates)
-	return updates, err
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		return "", err
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var out struct {
+			Action string `json:"action"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			return "", err
+		}
+		return out.Action, nil
+	case http.StatusRequestTimeout:
+		return "", errGateTimeout
+	case http.StatusGone, http.StatusNotFound:
+		return "", errGateClosed
+	default:
+		return "", fmt.Errorf("telegram-gate wait HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
 }

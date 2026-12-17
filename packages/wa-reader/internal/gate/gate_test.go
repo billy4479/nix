@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,101 +13,81 @@ import (
 	"time"
 )
 
-type fakeTelegram struct {
-	mu           sync.Mutex
-	sentButtons  []string
-	nextUpdates  []tgUpdate
-	edits        []string
-	nextUpdateID int64
-	chatID       int64
+type fakeGateBroker struct {
+	mu      sync.Mutex
+	nextID  int
+	actions map[string]chan string
+	edits   []string
+	sent    []string
 }
 
-func (f *fakeTelegram) handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var payload map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&payload)
+func newFakeGateBroker() *fakeGateBroker {
+	return &fakeGateBroker{
+		actions: make(map[string]chan string),
+	}
+}
 
-		method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-		w.Header().Set("Content-Type", "application/json")
-
-		switch method {
-		case "sendMessage":
-			f.mu.Lock()
-			if rm, ok := payload["reply_markup"].(map[string]any); ok {
-				if rows, ok := rm["inline_keyboard"].([]any); ok {
-					for _, row := range rows {
-						for _, btn := range row.([]any) {
-							if cb, ok := btn.(map[string]any)["callback_data"].(string); ok {
-								f.sentButtons = append(f.sentButtons, cb)
-							}
-						}
-					}
-				}
-			}
-			f.mu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"ok": true,
-				"result": map[string]any{
-					"message_id": 42,
-					"chat":       map[string]any{"id": f.chatID},
-				},
-			})
-		case "editMessageText":
-			f.mu.Lock()
-			if txt, ok := payload["text"].(string); ok {
-				f.edits = append(f.edits, txt)
-			}
-			f.mu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": true})
-		case "answerCallbackQuery":
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": true})
-		case "getUpdates":
-			f.mu.Lock()
-			out := f.nextUpdates
-			f.nextUpdates = nil
-			f.mu.Unlock()
-			if out == nil {
-				out = []tgUpdate{}
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": out})
-		default:
+func (f *fakeGateBroker) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/messages", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.nextID++
+		tok := fmt.Sprintf("tok-%d", f.nextID)
+		f.actions[tok] = make(chan string, 2)
+		f.sent = append(f.sent, tok)
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": tok, "message_id": f.nextID})
+	})
+	mux.HandleFunc("POST /v1/messages/{token}/edit", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			HTML string `json:"html"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.edits = append(f.edits, body.HTML)
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("GET /v1/messages/{token}/wait", func(w http.ResponseWriter, r *http.Request) {
+		tok := r.PathValue("token")
+		f.mu.Lock()
+		ch := f.actions[tok]
+		f.mu.Unlock()
+		if ch == nil {
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		select {
+		case act := <-ch:
+			_ = json.NewEncoder(w).Encode(map[string]string{"action": act})
+		case <-r.Context().Done():
+			w.WriteHeader(http.StatusRequestTimeout)
 		}
 	})
+	return mux
 }
 
-func (f *fakeTelegram) enqueueCallback(chatID int64, data string) {
+func (f *fakeGateBroker) latestToken() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.nextUpdateID++
-	u := tgUpdate{
-		UpdateID: f.nextUpdateID,
-		CallbackQuery: &tgCallbackQuery{
-			ID:   "cb-1",
-			Data: data,
-			Message: &tgMessage{
-				MessageID: 42,
-			},
-		},
+	if len(f.sent) == 0 {
+		return ""
 	}
-	u.CallbackQuery.Message.Chat.ID = chatID
-	f.nextUpdates = append(f.nextUpdates, u)
+	return f.sent[len(f.sent)-1]
 }
 
-func (f *fakeTelegram) findButton(prefix string) string {
+func (f *fakeGateBroker) sendAction(token, action string) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	for i := len(f.sentButtons) - 1; i >= 0; i-- {
-		if strings.HasPrefix(f.sentButtons[i], prefix) {
-			return f.sentButtons[i]
-		}
+	ch := f.actions[token]
+	f.mu.Unlock()
+	if ch != nil {
+		ch <- action
 	}
-	return ""
 }
 
 func TestGateApproveRevokeAndCooldown(t *testing.T) {
-	ft := &fakeTelegram{chatID: 12345}
-	srv := httptest.NewServer(ft.handler())
+	fb := newFakeGateBroker()
+	srv := httptest.NewServer(fb.handler())
 	defer srv.Close()
 
 	now := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
@@ -123,9 +104,7 @@ func TestGateApproveRevokeAndCooldown(t *testing.T) {
 	}
 
 	g := New(Config{
-		BotToken:     "test-token",
-		ChatID:       "12345",
-		APIBaseURL:   srv.URL,
+		GateBaseURL:  srv.URL,
 		DenyCooldown: 30 * time.Second,
 		RequestTTL:   5 * time.Second,
 		Now:          getNow,
@@ -133,36 +112,27 @@ func TestGateApproveRevokeAndCooldown(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go g.RunPoller(ctx)
 
-	// 1. Request approval -> approve 5m via Telegram callback.
+	// 1. Request approval -> approve 5m via telegram-gate.
 	errCh := make(chan error, 1)
 	go func() {
 		_, err := g.RequestAccess(ctx, "Catch up on unread chats")
 		errCh <- err
 	}()
 
-	var approveCB string
+	var tok1 string
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if approveCB = ft.findButton("approve5:"); approveCB != "" {
+		if tok1 = fb.latestToken(); tok1 != "" {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if approveCB == "" {
-		t.Fatalf("expected approve5 button to be sent")
+	if tok1 == "" {
+		t.Fatalf("expected message token to be sent")
 	}
 
-	// Callback from wrong chat ID must be ignored.
-	ft.enqueueCallback(99999, approveCB)
-	time.Sleep(50 * time.Millisecond)
-	if g.IsActive() {
-		t.Fatalf("wrong chat ID must not approve lease")
-	}
-
-	// Callback from authorized chat ID approves the lease.
-	ft.enqueueCallback(12345, approveCB)
+	fb.sendAction(tok1, "approve5")
 	if err := <-errCh; err != nil {
 		t.Fatalf("expected approval, got %v", err)
 	}
@@ -170,12 +140,14 @@ func TestGateApproveRevokeAndCooldown(t *testing.T) {
 		t.Fatalf("expected lease to be active")
 	}
 
-	// Revoking via admin UI immediately locks access.
-	if !g.Revoke("admin-ui") {
-		t.Fatalf("expected Revoke to return true")
+	// Revoking via Telegram callback immediately locks access.
+	fb.sendAction(tok1, "revoke")
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && g.IsActive() {
+		time.Sleep(10 * time.Millisecond)
 	}
 	if g.IsActive() {
-		t.Fatalf("expected lease to be inactive after revoke")
+		t.Fatalf("expected lease to be inactive after telegram revoke")
 	}
 
 	// 2. Deny -> triggers cooldown.
@@ -183,19 +155,19 @@ func TestGateApproveRevokeAndCooldown(t *testing.T) {
 		_, err := g.RequestAccess(ctx, "Second request")
 		errCh <- err
 	}()
-	var denyCB string
+	var tok2 string
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if c := ft.findButton("deny:"); c != "" && c != strings.Replace(approveCB, "approve5:", "deny:", 1) {
-			denyCB = c
+		if c := fb.latestToken(); c != "" && c != tok1 {
+			tok2 = c
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if denyCB == "" {
-		t.Fatalf("expected deny button for second request")
+	if tok2 == "" {
+		t.Fatalf("expected second message token")
 	}
-	ft.enqueueCallback(12345, denyCB)
+	fb.sendAction(tok2, "deny")
 	if err := <-errCh; !errors.Is(err, ErrDenied) {
 		t.Fatalf("expected ErrDenied, got %v", err)
 	}
@@ -209,5 +181,13 @@ func TestGateApproveRevokeAndCooldown(t *testing.T) {
 	advance(31 * time.Second)
 	if st := g.Status(); st.CooldownSecs != 0 {
 		t.Fatalf("expected cooldown 0 after advancing clock, got %d", st.CooldownSecs)
+	}
+
+	// Sanity check that edits were sent.
+	fb.mu.Lock()
+	editCount := len(fb.edits)
+	fb.mu.Unlock()
+	if editCount == 0 || !strings.Contains(fb.edits[0], "approved") {
+		t.Fatalf("expected approved edit, got %v", fb.edits)
 	}
 }
