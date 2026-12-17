@@ -7,6 +7,7 @@ let
 in
 rec {
   affine-server = callPackage ./affine-server { };
+  agent-exec = callPackage ./agent-exec { };
   agent-preview = callPackage ./agent-preview { };
   agent-vm = callPackage ./agent-vm { };
   flectar-mail = callPackage ./flectar-mail { };
@@ -26,6 +27,7 @@ rec {
   fritz-rebind-sync = callPackage ./fritz-rebind-sync { };
   t3code = callPackage ./t3code { };
   t3code-desktop = callPackage ./t3code/desktop.nix { inherit t3code; };
+  telegram-gate = callPackage ./telegram-gate { };
   wa-crypt-tools = callPackage ./wa-crypt-tools { };
   wa-reader = callPackage ./wa-reader { };
   mircrewrr = callPackage ./mircrewrr { };

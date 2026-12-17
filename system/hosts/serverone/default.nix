@@ -22,6 +22,8 @@
     ./wireguard.nix
 
     ./containers.nix
+    ./telegram-gate.nix
+    ./agent-exec.nix
     ./agent-vm.nix
     ./samba.nix
 

@@ -95,6 +95,7 @@ let
         direnv
         (lib.hiPrio agentUp)
         waReaderCli
+        pkgs.agent-exec
         (pkgs.callPackage ../../packages/agent-vm { })
         development.chromium
         development.agentBrowser
@@ -271,6 +272,12 @@ in
               chown 5021:5000 "${baseDir}/tmp"
               chmod 0700 "${baseDir}/tmp"
             '';
+        }
+        {
+          hostPath = "/run/agent-exec";
+          containerPath = "/run/agent-exec";
+          readOnly = true;
+          customPermissionScript = ":";
         }
         {
           hostPath = "/run/agent-vm";
