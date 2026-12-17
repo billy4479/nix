@@ -194,7 +194,9 @@ class QbitApi:
         encoded = (
             urllib.parse.urlencode(data).encode("utf-8") if data is not None else None
         )
-        req = urllib.request.Request(url, data=encoded)
+        req = urllib.request.Request(
+            url, data=encoded, headers={"Referer": self.cfg.base_url}
+        )
         with self._opener.open(req, timeout=self.timeout) as resp:
             return resp.read()
 
@@ -209,7 +211,9 @@ class QbitApi:
             .decode("utf-8", errors="replace")
             .strip()
         )
-        if body != "Ok.":
+        # qBittorrent 4.x returns "Ok.", while 5.3+ returns an empty 200 body
+        # (and 401/403 on failure).
+        if body not in ("", "Ok."):
             raise RuntimeError(
                 f"qBittorrent login failed for {self.cfg.name} ({self.cfg.base_url}): {body}"
             )

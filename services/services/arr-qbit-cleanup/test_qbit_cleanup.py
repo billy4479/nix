@@ -18,6 +18,7 @@ class FakeArrAndQbitServer:
         self.api_key = "test-api-key"
         self.qbit_user = "admin"
         self.qbit_pass = "secret"
+        self.login_ok_body = "Ok."
         self.queue_records: list[dict] = []
         self.preferences: dict = {"max_ratio_enabled": True, "max_ratio": 4.0}
         self.torrents: list[dict] = []
@@ -107,7 +108,10 @@ class FakeArrAndQbitServer:
                         and form.get("password") == outer.qbit_pass
                     ):
                         outer._authed = True
-                        self._send_text("Ok.", headers={"Set-Cookie": "SID=ok; Path=/"})
+                        self._send_text(
+                            outer.login_ok_body,
+                            headers={"Set-Cookie": "SID=ok; Path=/"},
+                        )
                     else:
                         self._send_text("Fails.")
                     return
@@ -336,13 +340,16 @@ class QbitCleanupTests(unittest.TestCase):
             "aaaa", "OrphanMovie", "radarr", [("orphan.mkv", False)], ratio=10.0
         )
 
-        rc = qbit_cleanup.run(
-            self.config_dir,
-            {"radarr_eventtype": "Test"},
-            dry_run=False,
-            cli_test=False,
-        )
-        self.assertEqual(rc, 0)
+        # Verify both qBittorrent 4.x ("Ok.") and 5.3+ (empty 200 body) login responses.
+        for ok_body in ("Ok.", ""):
+            self.server.login_ok_body = ok_body
+            rc = qbit_cleanup.run(
+                self.config_dir,
+                {"radarr_eventtype": "Test"},
+                dry_run=False,
+                cli_test=False,
+            )
+            self.assertEqual(rc, 0)
         self.assertEqual(self.server.deleted_requests, [])
 
     def test_skips_torrent_with_no_files_on_disk(self) -> None:
