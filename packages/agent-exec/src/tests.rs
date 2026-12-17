@@ -355,6 +355,11 @@ fn json_roundtrip_and_escapes() {
     };
     let parsed = StartRequest::from_json(req.to_json().as_bytes()).unwrap();
     assert_eq!(parsed, req);
+
+    // Deeply nested JSON must fail cleanly instead of overflowing the stack.
+    let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+    let err = parse_json(&deep).unwrap_err();
+    assert!(err.contains("depth"), "unexpected err: {err}");
 }
 
 #[test]
@@ -599,8 +604,17 @@ fn disconnect_kills_child_even_with_unread_stdin() {
             break;
         }
     }
-    // Send stdin to a child (sleep) that never reads stdin, then disconnect.
-    fw.write_frame(FRAME_STDIN, b"ignored input\n").unwrap();
+    // Fill the child stdin pipe (~64 KiB) and sync_channel(32) without filling
+    // the client Unix socket buffer, so the server enters stdin backpressure
+    // and must detect disconnect via POLLRDHUP.
+    let pipe_fill = vec![b'x'; 16 * 1024];
+    for _ in 0..5 {
+        fw.write_frame(FRAME_STDIN, &pipe_fill).unwrap();
+    }
+    let small = vec![b'y'; 1024];
+    for _ in 0..40 {
+        fw.write_frame(FRAME_STDIN, &small).unwrap();
+    }
     drop(fw);
     drop(conn);
 

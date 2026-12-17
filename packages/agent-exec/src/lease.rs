@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::CStr;
 use std::fmt::Write as _;
 use std::sync::atomic::AtomicBool;
@@ -11,6 +11,7 @@ use crate::gate_client::{GateButton, GateClient, GateError};
 const MAX_TELEGRAM_HTML_BYTES: usize = 3800;
 const MAX_COMMAND_DISPLAY_LEN: usize = 180;
 const MAX_REASON_LEN: usize = 200;
+const MAX_STORED_COMMANDS: usize = 256;
 
 pub type KillFn = Box<dyn Fn(&str) + Send + Sync>;
 
@@ -21,7 +22,8 @@ struct ContainerLease {
     lease_dur: Duration,
     lease_token: String,
     lease_reason: String,
-    commands: Vec<String>,
+    commands: VecDeque<String>,
+    omitted_commands: usize,
     next_proc_id: usize,
     active_procs: HashMap<usize, KillFn>,
     refresh_running: bool,
@@ -38,7 +40,8 @@ impl ContainerLease {
             lease_dur: Duration::ZERO,
             lease_token: String::new(),
             lease_reason: String::new(),
-            commands: Vec::new(),
+            commands: VecDeque::new(),
+            omitted_commands: 0,
             next_proc_id: 0,
             active_procs: HashMap::new(),
             refresh_running: false,
@@ -114,7 +117,11 @@ impl LeaseManager {
                 .or_insert_with(ContainerLease::new);
             let now = self.now();
             if st.lease_until.is_some_and(|u| now < u) && !st.lease_token.is_empty() {
-                st.commands.push(cmd_display);
+                if st.commands.len() >= MAX_STORED_COMMANDS {
+                    st.commands.pop_front();
+                    st.omitted_commands += 1;
+                }
+                st.commands.push_back(cmd_display);
                 let token = st.lease_token.clone();
                 drop(map);
                 // Coalesce Telegram message edits asynchronously so commands do not
@@ -231,7 +238,8 @@ impl LeaseManager {
                     Duration::from_secs(5 * 60)
                 };
                 let expires_at = self.now() + dur;
-                let initial_cmds = vec![cmd_display];
+                let mut initial_cmds = VecDeque::with_capacity(1);
+                initial_cmds.push_back(cmd_display);
 
                 // Keep st.pending set and do not publish the lease until the
                 // Telegram Revoke button is installed, so no concurrent command
@@ -260,6 +268,7 @@ impl LeaseManager {
                     st.lease_token = token.clone();
                     st.lease_reason = reason;
                     st.commands = initial_cmds;
+                    st.omitted_commands = 0;
                     st.pending = false;
                 }
 
@@ -330,7 +339,7 @@ impl LeaseManager {
     }
 
     pub fn revoke(&self, container: &str, expected_token: Option<&str>, source: &str) -> bool {
-        let (was_active, token, dur, expires_at, reason, cmds, kills, edit_mu) = {
+        let (was_active, token, dur, expires_at, reason, cmds, omitted, kills, edit_mu) = {
             let mut map = self.mu.lock().unwrap_or_else(|e| e.into_inner());
             let Some(st) = map.get_mut(container) else {
                 return false;
@@ -346,10 +355,11 @@ impl LeaseManager {
             let dur = st.lease_dur;
             let reason = std::mem::take(&mut st.lease_reason);
             let cmds = std::mem::take(&mut st.commands);
+            let omitted = std::mem::take(&mut st.omitted_commands);
             let kills: Vec<KillFn> = st.active_procs.drain().map(|(_, f)| f).collect();
             let edit_mu = Arc::clone(&st.edit_mu);
             (
-                was_active, token, dur, expires_at, reason, cmds, kills, edit_mu,
+                was_active, token, dur, expires_at, reason, cmds, omitted, kills, edit_mu,
             )
         };
 
@@ -367,6 +377,7 @@ impl LeaseManager {
                 expires_at.unwrap_or_else(|| self.now()),
                 &reason,
                 &cmds,
+                omitted,
             );
             if self
                 .gate
@@ -392,7 +403,7 @@ impl LeaseManager {
             }
         }
 
-        let (still_this, reason, expires_at, cmds, kills, edit_mu) = {
+        let (still_this, reason, expires_at, cmds, omitted, kills, edit_mu) = {
             let mut map = self.mu.lock().unwrap_or_else(|e| e.into_inner());
             let Some(st) = map.get_mut(container) else {
                 return;
@@ -404,10 +415,13 @@ impl LeaseManager {
             let reason = std::mem::take(&mut st.lease_reason);
             let expires_at = st.lease_until.take();
             let cmds = std::mem::take(&mut st.commands);
+            let omitted = std::mem::take(&mut st.omitted_commands);
             let kills: Vec<KillFn> = st.active_procs.drain().map(|(_, f)| f).collect();
             st.lease_token.clear();
             let edit_mu = Arc::clone(&st.edit_mu);
-            (still_this, reason, expires_at, cmds, kills, edit_mu)
+            (
+                still_this, reason, expires_at, cmds, omitted, kills, edit_mu,
+            )
         };
 
         for kill in kills {
@@ -423,6 +437,7 @@ impl LeaseManager {
                 expires_at.unwrap_or_else(|| self.now()),
                 &reason,
                 &cmds,
+                omitted,
             );
             if self
                 .gate
@@ -443,9 +458,9 @@ impl LeaseManager {
         dur: Duration,
         expires_at: SystemTime,
         reason: &str,
-        commands: &[String],
+        commands: &VecDeque<String>,
     ) -> Result<(), GateError> {
-        let msg = format_lease_message("active", container, dur, expires_at, reason, commands);
+        let msg = format_lease_message("active", container, dur, expires_at, reason, commands, 0);
         let row = [GateButton {
             text: "Revoke",
             action: "revoke",
@@ -532,6 +547,7 @@ impl LeaseManager {
                 st.lease_until.unwrap_or_else(|| self.now()),
                 &st.lease_reason,
                 &st.commands,
+                st.omitted_commands,
             )
         };
         let row = [GateButton {
@@ -580,7 +596,8 @@ pub fn format_lease_message(
     dur: Duration,
     expires_at: SystemTime,
     reason: &str,
-    commands: &[String],
+    commands: &VecDeque<String>,
+    omitted_before: usize,
 ) -> String {
     let mut header = format!(
         "<b>Container exec lease {}</b> ({})\nContainer: <code>{}</code>\nExpires at: {}",
@@ -592,37 +609,34 @@ pub fn format_lease_message(
     if !reason.is_empty() {
         let _ = write!(header, "\nReason: {}", escape_html(reason));
     }
-    if commands.is_empty() {
+    if commands.is_empty() && omitted_before == 0 {
         return header;
     }
     header.push_str("\n\n<b>Commands:</b>");
 
-    // Render as many recent commands as fit inside Telegram's 4096-byte limit.
-    let lines: Vec<String> = commands
-        .iter()
-        .map(|cmd| format!("\n\u{2022} <code>{}</code>", escape_html(cmd)))
-        .collect();
-
+    // Render as many recent commands as fit inside Telegram's 4096-byte limit,
+    // formatting from newest to oldest so we stop as soon as budget is full.
     let budget = MAX_TELEGRAM_HTML_BYTES.saturating_sub(header.len());
     if budget == 0 {
         return header;
     }
-    let mut start = lines.len();
+    let mut tail = Vec::new();
     let mut used = 0usize;
-    while start > 0 {
-        let next_len = lines[start - 1].len();
-        if used + next_len > budget {
+    for cmd in commands.iter().rev() {
+        let line = format!("\n\u{2022} <code>{}</code>", escape_html(cmd));
+        if used + line.len() > budget {
             break;
         }
-        used += next_len;
-        start -= 1;
+        used += line.len();
+        tail.push(line);
     }
+    let omitted = omitted_before + commands.len().saturating_sub(tail.len());
 
     let mut out = header;
-    if start > 0 {
-        let _ = write!(out, "\n<i>... {start} earlier command(s) omitted</i>");
+    if omitted > 0 {
+        let _ = write!(out, "\n<i>... {omitted} earlier command(s) omitted</i>");
     }
-    for line in &lines[start..] {
+    for line in tail.iter().rev() {
         out.push_str(line);
     }
     out

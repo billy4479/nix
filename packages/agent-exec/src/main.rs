@@ -16,14 +16,17 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::net::UnixListener;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
 use crate::client::{DEFAULT_CONTROL_SOCKET, run_client};
 use crate::gate_client::GateClient;
 use crate::lease::{LeaseConfig, LeaseManager};
+use crate::protocol::FrameWriter;
 use crate::server::Server;
+
+const MAX_CONCURRENT_CONNS: usize = 64;
 
 static SHUTDOWN_SIGNALED: AtomicBool = AtomicBool::new(false);
 
@@ -231,14 +234,29 @@ fn run_serve(args: &[String]) -> ExitCode {
         listener.local_addr().ok()
     );
 
+    let active_conns = Arc::new(AtomicUsize::new(0));
     let mut handles = Vec::new();
     while !SHUTDOWN_SIGNALED.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _)) => {
                 let _ = stream.set_nonblocking(false);
+                if active_conns.fetch_add(1, Ordering::AcqRel) >= MAX_CONCURRENT_CONNS {
+                    active_conns.fetch_sub(1, Ordering::AcqRel);
+                    let _ =
+                        FrameWriter::new(stream).write_exit(1, "too many concurrent connections");
+                    continue;
+                }
                 let srv_c = Arc::clone(&srv);
                 let shutdown_c = Arc::clone(&shutdown);
+                let active_c = Arc::clone(&active_conns);
                 handles.push(thread::spawn(move || {
+                    struct ActiveGuard(Arc<AtomicUsize>);
+                    impl Drop for ActiveGuard {
+                        fn drop(&mut self) {
+                            self.0.fetch_sub(1, Ordering::AcqRel);
+                        }
+                    }
+                    let _guard = ActiveGuard(active_c);
                     srv_c.handle_conn(&shutdown_c, stream);
                 }));
                 handles.retain(|h| !h.is_finished());

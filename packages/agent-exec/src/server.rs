@@ -1,11 +1,14 @@
 use std::collections::HashSet;
 use std::io::{self, Read, Write};
+use std::net::Shutdown;
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use crate::cgroup::{ProcCgroup, create_proc_cgroup};
 use crate::lease::LeaseManager;
@@ -14,13 +17,24 @@ use crate::protocol::{
     FRAME_STDOUT, FrameWriter, StartRequest, read_frame,
 };
 
+#[repr(C)]
+struct PollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
 unsafe extern "C" {
     fn setpgid(pid: i32, pgid: i32) -> i32;
     fn kill(pid: i32, sig: i32) -> i32;
     fn write(fd: i32, buf: *const std::ffi::c_void, count: usize) -> isize;
+    fn poll(fds: *mut PollFd, nfds: usize, timeout: i32) -> i32;
 }
 
 const SIGKILL: i32 = 9;
+const POLLERR: i16 = 0x0008;
+const POLLHUP: i16 = 0x0010;
+const POLLRDHUP: i16 = 0x2000;
 
 pub struct Server {
     pub exec_bin: String,
@@ -101,11 +115,16 @@ impl Server {
         let Ok(write_conn) = conn.try_clone() else {
             return;
         };
+        let Ok(shutdown_conn) = conn.try_clone() else {
+            return;
+        };
         let fw = Arc::new(FrameWriter::new(write_conn));
 
+        let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
         let Ok((kind, payload)) = read_frame(&mut conn) else {
             return;
         };
+        let _ = conn.set_read_timeout(None);
         if kind != FRAME_START {
             let _ = fw.write_exit(2, "expected start frame");
             return;
@@ -148,9 +167,38 @@ impl Server {
                             match k {
                                 FRAME_STDIN => {
                                     if !p.is_empty() {
-                                        if let Some(tx) = &stdin_tx {
-                                            if tx.send(p).is_err() {
-                                                stdin_tx = None;
+                                        let mut pending = Some(p);
+                                        while let Some(chunk) = pending.take() {
+                                            let Some(tx) = &stdin_tx else {
+                                                break;
+                                            };
+                                            match tx.try_send(chunk) {
+                                                Ok(()) => {}
+                                                Err(mpsc::TrySendError::Disconnected(_)) => {
+                                                    stdin_tx = None;
+                                                }
+                                                Err(mpsc::TrySendError::Full(chunk)) => {
+                                                    if cancel_r.is_cancelled() {
+                                                        return;
+                                                    }
+                                                    // Keep monitoring peer disconnect even while
+                                                    // child stdin is backpressured.
+                                                    let mut pfd = PollFd {
+                                                        fd: conn.as_raw_fd(),
+                                                        events: POLLRDHUP,
+                                                        revents: 0,
+                                                    };
+                                                    let rc = unsafe { poll(&mut pfd, 1, 25) };
+                                                    if rc > 0
+                                                        && (pfd.revents
+                                                            & (POLLHUP | POLLERR | POLLRDHUP))
+                                                            != 0
+                                                    {
+                                                        cancel_r.cancel();
+                                                        return;
+                                                    }
+                                                    pending = Some(chunk);
+                                                }
                                             }
                                         }
                                     }
@@ -190,14 +238,17 @@ impl Server {
             });
         }
 
-        struct DoneGuard(Arc<AtomicBool>, Arc<CancelSignal>);
+        struct DoneGuard(Arc<AtomicBool>, Arc<CancelSignal>, UnixStream);
         impl Drop for DoneGuard {
             fn drop(&mut self) {
                 self.0.store(true, Ordering::Release);
                 self.1.cancel();
+                // Unblock the detached frame reader thread immediately so
+                // lingering clients cannot leak threads or FDs.
+                let _ = self.2.shutdown(Shutdown::Both);
             }
         }
-        let _done_guard = DoneGuard(Arc::clone(&conn_done), Arc::clone(&cancel));
+        let _done_guard = DoneGuard(Arc::clone(&conn_done), Arc::clone(&cancel), shutdown_conn);
 
         let cmd_display = format_command(&req.args);
         let grant = match self.leases.ensure_approved(
@@ -303,9 +354,13 @@ impl Server {
             // SAFETY: pre_exec only calls async-signal-safe syscalls (setpgid, write).
             unsafe {
                 cmd.pre_exec(move || {
-                    let _ = setpgid(0, 0);
+                    if setpgid(0, 0) != 0 {
+                        return Err(io::Error::last_os_error());
+                    }
                     if let Some(fd) = procs_fd {
-                        let _ = write(fd, b"0\n".as_ptr().cast(), 2);
+                        if write(fd, b"0\n".as_ptr().cast(), 2) != 2 {
+                            return Err(io::Error::last_os_error());
+                        }
                     }
                     Ok(())
                 });
@@ -362,16 +417,18 @@ impl Server {
         });
 
         let wait_res = child.wait();
-        let _ = stdout_handle.join();
-        let _ = stderr_handle.join();
-
         let stop_reason = {
             let mut guard = proc_ctrl.lock().unwrap_or_else(|e| e.into_inner());
             guard.exited = true;
-            // Dropping cgroup runs cgroup.kill + rmdir to reap any backgrounded descendants.
+            guard.pid = None;
+            // Dropping cgroup runs cgroup.kill + rmdir immediately so any
+            // backgrounded descendants close inherited stdout/stderr pipes
+            // and cannot outlive the command or block pipe draining.
             guard.cgroup = None;
             guard.stop_reason.clone()
         };
+        let _ = stdout_handle.join();
+        let _ = stderr_handle.join();
 
         // Release stdin thread (don't block if conn is still open until exit frame).
         drop(stdin_handle);
