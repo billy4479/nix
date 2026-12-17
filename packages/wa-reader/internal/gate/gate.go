@@ -121,7 +121,15 @@ func (g *Gate) Status() Status {
 }
 
 func (g *Gate) Revoke(source string) bool {
+	return g.revokeToken("", source)
+}
+
+func (g *Gate) revokeToken(expectedToken, source string) bool {
 	g.mu.Lock()
+	if expectedToken != "" && g.leaseToken != expectedToken {
+		g.mu.Unlock()
+		return false
+	}
 	now := g.now()
 	wasActive := now.Before(g.leaseUntil)
 	token := g.leaseToken
@@ -313,21 +321,11 @@ func (g *Gate) RequestAccess(ctx context.Context, reason string) (Status, error)
 func (g *Gate) watchRevoke(token string, dur time.Duration) {
 	action, err := g.client.waitAction(context.Background(), token, dur)
 	if err == nil && action == "revoke" {
-		g.mu.Lock()
-		matches := g.leaseToken == token && g.now().Before(g.leaseUntil)
-		g.mu.Unlock()
-		if matches {
-			g.Revoke("telegram")
-		}
+		g.revokeToken(token, "telegram")
 		return
 	}
-	if err != nil && !errors.Is(err, errGateTimeout) {
-		g.mu.Lock()
-		matches := g.leaseToken == token && g.now().Before(g.leaseUntil)
-		g.mu.Unlock()
-		if matches {
-			g.Revoke("gate-disconnected")
-		}
+	if err == nil || !errors.Is(err, errGateTimeout) {
+		g.revokeToken(token, "gate-disconnected")
 		return
 	}
 	// Clean up buttons when lease expires naturally if still the active token.
