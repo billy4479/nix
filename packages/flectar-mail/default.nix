@@ -78,6 +78,13 @@ rustPlatform.buildRustPackage (finalAttrs: {
     "flectar-mail"
   ];
 
+  # Upstream's release profile sets lto = "thin" and codegen-units = 1, which
+  # drives peak RAM to ~14 GiB during the final codegen/link step.
+  env = {
+    CARGO_PROFILE_RELEASE_LTO = "off";
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";
+  };
+
   # Unit/UI tests compile a second large test target and assume a display.
   # Packaging checks run in passthru.tests instead.
   doCheck = false;
