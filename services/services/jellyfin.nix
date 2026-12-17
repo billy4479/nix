@@ -144,7 +144,10 @@ in
     web = {
       port = 8096;
       access = "tailnet";
-      integrationClients = [ "seerr" ];
+      integrationClients = [
+        "bazarr"
+        "seerr"
+      ];
       probe.path = "/health";
       nginx.extraConfig = ''
         proxy_buffering off;
