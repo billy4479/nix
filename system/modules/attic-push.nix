@@ -42,8 +42,9 @@ let
         # persistently failing paths do not loop indefinitely.
         find "$queue_dir" -maxdepth 1 -type f -name '*.paths' -mtime +2 -delete
 
-        mapfile -t files < <(find "$queue_dir" -maxdepth 1 -type f -name '*.paths' | sort)
-        [ "''${#files[@]}" -gt 0 ] || exit 0
+        if [ -z "$(find "$queue_dir" -maxdepth 1 -type f -name '*.paths' -print -quit)" ]; then
+          exit 0
+        fi
 
         token_file=${lib.escapeShellArg config.sops.secrets.attic-push-token.path}
         if [ ! -s "$token_file" ]; then
@@ -54,7 +55,7 @@ let
         # Fast reachability probe (Attic returns 404 on /; any HTTP status means
         # the server is reachable over LAN/tailnet).
         if ! curl -sS --max-time 3 -o /dev/null ${lib.escapeShellArg "${cfg.endpoint}/"}; then
-          echo "Attic server ${cfg.endpoint} is unreachable; keeping ''${#files[@]} queued batch(es)." >&2
+          echo "Attic server ${cfg.endpoint} is unreachable; keeping queued batches for retry." >&2
           exit 0
         fi
 
@@ -76,21 +77,36 @@ let
         # keep hundreds of already-uploaded queue files stuck for retry.
         batch_size=50
         failed_batches=0
-        for ((i = 0; i < ''${#files[@]}; i += batch_size)); do
-          batch=("''${files[@]:i:batch_size}")
-          existing=()
-          while IFS= read -r path; do
-            [ -n "$path" ] && [ -e "$path" ] && existing+=("$path")
-          done < <(sort -u "''${batch[@]}")
+        while true; do
+          # Coalesce rapid bursts of small builds into a single push batch.
+          sleep 2
 
-          if [ "''${#existing[@]}" -gt 0 ]; then
-            if ! printf '%s\n' "''${existing[@]}" | attic push --no-closure --jobs 2 --stdin "polpetta:${cfg.cache}"; then
-              failed_batches=$((failed_batches + 1))
-              continue
+          mapfile -t files < <(find "$queue_dir" -maxdepth 1 -type f -name '*.paths' | sort)
+          [ "''${#files[@]}" -gt 0 ] || break
+
+          for ((i = 0; i < ''${#files[@]}; i += batch_size)); do
+            batch=("''${files[@]:i:batch_size}")
+            existing=()
+            while IFS= read -r path; do
+              [ -n "$path" ] && [ -e "$path" ] && existing+=("$path")
+            done < <(sort -u "''${batch[@]}")
+
+            if [ "''${#existing[@]}" -gt 0 ]; then
+              if ! printf '%s\n' "''${existing[@]}" | attic push --no-closure --jobs 2 --stdin "polpetta:${cfg.cache}"; then
+                failed_batches=$((failed_batches + 1))
+                continue
+              fi
             fi
-          fi
 
-          rm -f -- "''${batch[@]}"
+            rm -f -- "''${batch[@]}"
+          done
+
+          # Leave failing batches for the periodic timer instead of tight-looping.
+          [ "$failed_batches" -eq 0 ] || break
+
+          if [ -z "$(find "$queue_dir" -maxdepth 1 -type f -name '*.paths' -print -quit)" ]; then
+            break
+          fi
         done
 
         if [ "$failed_batches" -gt 0 ]; then
@@ -129,6 +145,11 @@ in
       description = "Upload locally built Nix store paths to Attic";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
+      unitConfig = {
+        # Path-triggered builds can finish in rapid bursts; never trip
+        # start-limit-hit and fail attic-push.path.
+        StartLimitIntervalSec = 0;
+      };
       serviceConfig = {
         Type = "oneshot";
         ExecStart = lib.getExe pushWorker;
