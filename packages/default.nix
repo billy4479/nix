@@ -31,6 +31,7 @@ rec {
   wa-crypt-tools = callPackage ./wa-crypt-tools { };
   wa-reader = callPackage ./wa-reader { };
   mircrewrr = callPackage ./mircrewrr { };
+  moonfin = callPackage ./moonfin { };
   read-nix-docs = callPackage ./read-nix-docs {
     inherit (inputs) nixpkgs home-manager;
   };
