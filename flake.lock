@@ -930,10 +930,10 @@
         ]
       },
       "locked": {
-        "lastModified": 1797549131,
-        "narHash": "sha256-crzgAlMdXB/7jgTs5ncydkxKx+On8qkblQXxnrJaCJs=",
+        "lastModified": 1797585056,
+        "narHash": "sha256-VzXvVWXVLf9pUvCY0HSUUKJSYpivfIoUlAxqjIaiQVM=",
         "ref": "master",
-        "rev": "3bd04757475246ae0180508b2e0a811a9af3cdaa",
+        "rev": "6f207797bd21e5bd873485bbf4a356a4c159cadd",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/billy4479/wa-backup.git"
