@@ -31,6 +31,9 @@ rec {
   wa-crypt-tools = callPackage ./wa-crypt-tools { };
   wa-reader = callPackage ./wa-reader { };
   mircrewrr = callPackage ./mircrewrr { };
+  read-nix-docs = callPackage ./read-nix-docs {
+    inherit (inputs) nixpkgs home-manager;
+  };
   sdb = callPackage ./sdb { };
   tizenbrew-installer = callPackage ./tizenbrew-installer { };
 }

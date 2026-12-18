@@ -1,0 +1,11 @@
+[project]
+name = "read-nix-docs"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[project.scripts]
+read-nix-docs = "read_nix_docs:main"
+
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"

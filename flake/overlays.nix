@@ -13,7 +13,6 @@
       inherit (inputs.giuoco-del-divertimento.packages.${system}) giuoco-del-divertimento;
       inherit (inputs.agent-up.packages.${system}) agent-up agent-up-server;
       quote-bot = inputs.quote-bot.packages.${system}.default;
-      read-nix-docs = inputs.read-nix-docs.packages.${system}.default;
     }
     // (import ../packages {
       pkgs = prev;

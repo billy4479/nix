@@ -752,32 +752,6 @@
         "url": "ssh://git@github.com/billy4479/quote-bot.git"
       }
     },
-    "read-nix-docs": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "home-manager": [
-          "home-manager"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1793961660,
-        "narHash": "sha256-5emKYtvud7fKM0g0mobxJzDm0wy62mIBOjzwBIfE5M4=",
-        "owner": "billy4479",
-        "repo": "read-nix-docs",
-        "rev": "eea9140b17913133f29b73082137ec3a23047c21",
-        "type": "github"
-      },
-      "original": {
-        "owner": "billy4479",
-        "repo": "read-nix-docs",
-        "type": "github"
-      }
-    },
     "root": {
       "inputs": {
         "agent-up": "agent-up",
@@ -800,7 +774,6 @@
         "pyproject-build-systems": "pyproject-build-systems",
         "pyproject-nix": "pyproject-nix",
         "quote-bot": "quote-bot",
-        "read-nix-docs": "read-nix-docs",
         "secrets-repo": "secrets-repo",
         "sops-nix": "sops-nix",
         "spicetify-nix": "spicetify-nix",
