@@ -46,31 +46,65 @@ let
           $out/plugins/SSO-Auth/${version}
       '';
   };
+  # Moonbase plugin (https://github.com/Moonfin-Client/Plugin), companion server
+  # plugin for Moonfin clients. The release zip also bundles ~188MB of static
+  # Moonfin Web assets under frontend/; those stay in the Nix store and are
+  # served read-only via MOONFIN_WEB_ROOT instead of being copied into the
+  # snapshotted config volume on every start.
+  moonbasePlugin = pkgs.stdenvNoCC.mkDerivation rec {
+    pname = "jellyfin-plugin-moonbase";
+    tag = "3.2.0";
+    version = "${tag}.0";
+
+    src = pkgs.fetchurl {
+      url = "https://github.com/Moonfin-Client/Plugin/releases/download/${tag}/Moonfin.Server-${version}.zip";
+      hash = "sha256-FIOAHjILG8vpFCDpLLLpA1kYVjKaHD34pfFpxVT8cS0=";
+    };
+
+    nativeBuildInputs = [ pkgs.unzip ];
+
+    sourceRoot = ".";
+
+    installPhase = # sh
+      ''
+        mkdir -p $out/plugins/Moonbase/${version}
+        install -m 0644 \
+          Moonfin.Server.dll SharpCompress.dll \
+          $out/plugins/Moonbase/${version}
+        cp -r frontend $out/frontend
+      '';
+  };
 in
 {
-  # Seed the SSO plugin into the rw config volume before the container
-  # starts. The unit's preStart runs as root on every start, so a deploy
-  # applies the plugin immediately — without needing a reboot. tmpfiles
-  # cannot do this job here: rules only apply at boot (switches never run
-  # them), and systemd's chase() refuses to canonicalize this volume at
-  # all, because /mnt/SSD/apps/jellyfin is owned by uid 5000 and config/
-  # by the container's 5010 — an "unsafe path transition" under
-  # CHASE_SAFE — so any rule below /config aborts before copying. The dlls
-  # are chowned to the container user because Jellyfin 12 writes meta.json
-  # next to them on every start: the same write that made the previous
-  # read-only store bind crash with EROFS. Reseeding on every start is
-  # cheap and self-healing; version bumps land in a fresh directory while
-  # the old one stays for reference.
+  # Seed the plugins into the rw config volume before the container starts.
+  # The unit's preStart runs as root on every start, so a deploy applies the
+  # plugins immediately without needing a reboot. tmpfiles cannot do this job
+  # here: rules only apply at boot (switches never run them), and systemd's
+  # chase() refuses to canonicalize this volume at all, because
+  # /mnt/SSD/apps/jellyfin is owned by uid 5000 and config/ by the container's
+  # 5010 (an "unsafe path transition" under CHASE_SAFE), so any rule below
+  # /config aborts before copying. The dlls are chowned to the container user
+  # because Jellyfin 12 writes meta.json next to them on every start: the same
+  # write that made the previous read-only store bind crash with EROFS.
+  # Reseeding on every start is cheap and self-healing; version bumps land in a
+  # fresh directory while the old one stays for reference.
   systemd.services = lib.mkIf ((options.polpetta or { }) ? containers) {
     jellyfin.preStart =
       lib.mkAfter # sh
         ''
-          plugdir=${baseSSDDir}/config/plugins/SSO-Auth/${ssoAuthPlugin.version}
-          mkdir -p "$plugdir"
+          sso_dir=${baseSSDDir}/config/plugins/SSO-Auth/${ssoAuthPlugin.version}
+          mkdir -p "$sso_dir"
           install -m 0644 \
             ${ssoAuthPlugin}/plugins/SSO-Auth/${ssoAuthPlugin.version}/*.dll \
-            "$plugdir/"
+            "$sso_dir/"
           chown -R ${toString containerUid}:5000 ${baseSSDDir}/config/plugins/SSO-Auth
+
+          moonbase_dir=${baseSSDDir}/config/plugins/Moonbase/${moonbasePlugin.version}
+          mkdir -p "$moonbase_dir"
+          install -m 0644 \
+            ${moonbasePlugin}/plugins/Moonbase/${moonbasePlugin.version}/*.dll \
+            "$moonbase_dir/"
+          chown -R ${toString containerUid}:5000 ${baseSSDDir}/config/plugins/Moonbase
         '';
   };
 
@@ -136,6 +170,7 @@ in
         XDG_CACHE_HOME = "/cache";
         LIBVA_DRIVER_NAME = "iHD";
         LIBVA_DRIVERS_PATH = "${pkgs.intel-media-driver}/lib/dri:${pkgs.intel-vaapi-driver}/lib/dri";
+        MOONFIN_WEB_ROOT = "${moonbasePlugin}/frontend";
       };
 
       devices = [ "/dev/dri" ];
