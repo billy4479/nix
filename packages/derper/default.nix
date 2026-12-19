@@ -23,18 +23,18 @@ let
 in
 (buildGoModule.override { inherit go; }) (finalAttrs: {
   pname = "derper";
-  version = "1.106.4";
+  version = "1.106.7";
 
   src = fetchFromGitHub {
     owner = "tailscale";
     repo = "tailscale";
     rev = "v${finalAttrs.version}";
-    hash = "sha256-Mgi9NeM+U/Abkz1HCHg0vTrEOS4FJpASmJBGIvIVnPE=";
+    hash = "sha256-0fFPkP7hytkOu9AYaIQ+3AgLQ5Bxn+7mk3fOWh9bnlQ=";
   };
 
   subPackages = [ "cmd/derper" ];
 
-  vendorHash = "sha256-NCb6McDN52eo4QAeLyMTg7U7pNPeX91yy85LGv9sNJA=";
+  vendorHash = "sha256-PDsbDN69ydj47TglvkmNDVDIqYGZP3FRLUtTd4ou+kk=";
 
   ldflags = [
     "-s"
