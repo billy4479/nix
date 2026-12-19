@@ -34,6 +34,8 @@ if [[ $old_digest != "$new_digest" ]]; then
   sed_replace packages/affine-server/default.nix "imageDigest = \"$old_digest\";" "imageDigest = \"$new_digest\";"
 fi
 
-rehash_fod affine-server.src packages/affine-server/default.nix
+if [[ $old != "$new" || $old_digest != "$new_digest" ]]; then
+  rehash_fod affine-server.src packages/affine-server/default.nix
+fi
 build affine-server
 finish "$old" "$new"

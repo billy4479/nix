@@ -9,6 +9,9 @@ require_cmds nix
 
 old=$(nix_eval t3code.version)
 nix_update -F --use-github-releases t3code
-rehash_fod t3code-desktop.pnpmDeps packages/t3code/desktop.nix
+new=$(nix_eval t3code.version)
+if [[ $old != "$new" ]]; then
+  rehash_fod t3code-desktop.pnpmDeps packages/t3code/desktop.nix
+fi
 build t3code-desktop
-finish "$old" "$(nix_eval t3code.version)"
+finish "$old" "$new"

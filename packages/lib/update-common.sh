@@ -102,15 +102,26 @@ sed_replace() { # file old new
 fod_hash() { # attr
   local attr=$1 out
   info "checking hash of .#$attr (this builds the dependency)"
-  if out=$(nix build ".#$attr" --no-link 2>&1); then
-    info ".#$attr hash is already correct"
-    return 1
-  fi
-  FOD_SPECIFIED=$(sed -n 's/.*specified: *//p' <<<"$out" | head -n1)
+  FOD_SPECIFIED=$(nix eval --raw ".#$attr.outputHash")
+  # Override outputHash to empty so Nix always re-runs the FOD instead of
+  # returning a stale store path when the FOD name does not include the version.
+  out=$(
+    nix build --impure --no-link --expr "
+      let
+        flake = builtins.getFlake \"$(pwd)\";
+        drv = flake.packages.\${builtins.currentSystem}.${attr};
+      in
+      drv.overrideAttrs (_: { outputHash = \"\"; outputHashAlgo = \"sha256\"; })
+    " 2>&1
+  ) || true
   FOD_GOT=$(sed -n 's/.*got: *//p' <<<"$out" | head -n1)
-  if [[ -z $FOD_SPECIFIED || -z $FOD_GOT ]]; then
+  if [[ -z $FOD_GOT ]]; then
     printf '%s\n' "$out" >&2
     die ".#$attr failed to build, but not because of a hash mismatch"
+  fi
+  if [[ $FOD_SPECIFIED == "$FOD_GOT" ]]; then
+    info ".#$attr hash is already correct"
+    return 1
   fi
   return 0
 }
