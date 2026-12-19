@@ -99,7 +99,7 @@ in
       }
     )
     // {
-      # Align ZFS recordsize with workload IO patterns (16K for PostgreSQL 8K
+      # Align ZFS recordsize with workload IO patterns (8K for PostgreSQL 8K
       # pages, 1M for large sequential media files) and disable ZIL sync on
       # non-PostgreSQL container volumes to reduce write amplification.
       # Changes apply to newly written blocks without disturbing existing data.
@@ -126,7 +126,7 @@ in
               fi
             }
 
-            tune ${lib.escapeShellArg pgDataset} recordsize 16384
+            tune ${lib.escapeShellArg pgDataset} recordsize 8192
             tune ${lib.escapeShellArg pgDataset} logbias throughput
             tune ${lib.escapeShellArg pgDataset} sync standard
             tune ${lib.escapeShellArg torrentDataset} recordsize 1048576
