@@ -62,7 +62,7 @@ case "$mode" in
   if [[ "$mode" == 'Duplicate' ]]; then
     systemd-run --user --collect --unit=niri-display-mirror \
       --setenv="WAYLAND_DISPLAY=$WAYLAND_DISPLAY" \
-      "$(command -v wl-mirror)" --title=niri-display-mirror --fullscreen-output "$target" "$laptop"
+      "$(command -v wl-mirror)" --title niri-display-mirror --fullscreen-output "$target" "$laptop"
     niri msg action focus-monitor "$laptop"
   fi
   ;;

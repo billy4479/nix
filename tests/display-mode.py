@@ -107,7 +107,16 @@ class DisplayModeTest(unittest.TestCase):
         code, calls = self.run_mode("Duplicate")
         self.assertEqual(code, 0)
         (launch,) = [call for call in calls if call[0] == "systemd-run"]
-        self.assertEqual(launch[-3:], ["--fullscreen-output", "HDMI-A-1", "eDP-1"])
+        self.assertEqual(
+            launch[-5:],
+            [
+                "--title",
+                "niri-display-mirror",
+                "--fullscreen-output",
+                "HDMI-A-1",
+                "eDP-1",
+            ],
+        )
         self.assertIn("--setenv=WAYLAND_DISPLAY=wayland-1", launch)
         self.assertEqual(calls[-1], ["niri", "msg", "action", "focus-monitor", "eDP-1"])
 
