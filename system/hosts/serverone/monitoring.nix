@@ -440,6 +440,39 @@ let
             printf 'zpool_io_read_bytes_total{pool="%s"} %s\n' "$pool" "$rbytes"
             printf 'zpool_io_write_bytes_total{pool="%s"} %s\n' "$pool" "$wbytes"
           done
+
+          # Per-dataset logical write and ZIL counters from ZFS objset kstats.
+          # Unlike zpool iostat, these attribute writes to individual datasets
+          # across reboots so we can track write amplification and SSD wear.
+          for pool in $(zpool list -H -o name); do
+            set -- /proc/spl/kstat/zfs/"$pool"/objset-*
+            [ -r "$1" ] || continue
+            awk -v pool="$pool" '
+              BEGINFILE { ds = ""; writes = 0; nwritten = 0; zil_commits = 0; zil_bytes = 0 }
+              $1 == "dataset_name" { ds = $3 }
+              $1 == "writes" { writes = $3 }
+              $1 == "nwritten" { nwritten = $3 }
+              $1 == "zil_commit_count" { zil_commits = $3 }
+              $1 == "zil_itx_metaslab_normal_write" { zil_bytes = $3 }
+              ENDFILE {
+                if (ds != "") {
+                  printf "zfs_dataset_writes_total{pool=\"%s\",dataset=\"%s\"} %s\n", pool, ds, writes
+                  printf "zfs_dataset_written_bytes_total{pool=\"%s\",dataset=\"%s\"} %s\n", pool, ds, nwritten
+                  printf "zfs_dataset_zil_commits_total{pool=\"%s\",dataset=\"%s\"} %s\n", pool, ds, zil_commits
+                  printf "zfs_dataset_zil_written_bytes_total{pool=\"%s\",dataset=\"%s\"} %s\n", pool, ds, zil_bytes
+                }
+              }
+            ' "$@"
+          done
+
+          # Per-dataset live vs snapshot space so we can spot snapshot churn
+          # pinning old blocks on SSD pools.
+          tab=$(printf '\t')
+          zfs list -Hp -t filesystem -o name,usedbydataset,usedbysnapshots | while IFS="$tab" read -r ds used_ds used_snap; do
+            pool=''${ds%%/*}
+            printf 'zfs_dataset_used_bytes{pool="%s",dataset="%s"} %s\n' "$pool" "$ds" "$used_ds"
+            printf 'zfs_dataset_used_by_snapshots_bytes{pool="%s",dataset="%s"} %s\n' "$pool" "$ds" "$used_snap"
+          done
         } >"$tmp"
 
         # mktemp creates the file 0600 root-owned; node_exporter runs as the
@@ -747,6 +780,7 @@ in
     path = with pkgs; [
       config.boot.zfs.package
       coreutils
+      gawk
       gnugrep
       gnused
     ];

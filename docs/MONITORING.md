@@ -9,6 +9,7 @@
 - **Telegram formatting:** Alertmanager uses the custom HTML template in [`system/hosts/serverone/alertmanager-telegram.tmpl`](../system/hosts/serverone/alertmanager-telegram.tmpl) (rendered and validated in `checks.x86_64-linux.monitoring`) instead of Alertmanager's raw default label dump.
 - **Independent VPS monitor:** [`system/hosts/vps-proxy/public-health-monitor.nix`](../system/hosts/vps-proxy/public-health-monitor.nix) runs every minute on `vps-proxy` so a `serverone` or home-ISP outage still reaches Telegram. It probes `https://headscale.polpetta.online/health` pinned to `87.106.25.93`, alerts after 3 consecutive failures, and sends one recovery message.
 - **Storage maintenance notifications:** on `serverone`, `smartd` direct Telegram alerts are disabled (handled via `smartctl_exporter` -> Alertmanager). ZFS scrubs (`zfs-scrub-notify.nix`) and monthly long SMART tests (`smart-long-test.timer`) still ping Telegram directly on start/completion.
+- **ZFS textfile metrics:** `prometheus-zpool-textfile.timer` runs every minute on `serverone` to export pool scrub/error/IO metrics (`zpool_*`), per-dataset logical write and ZIL counters (`zfs_dataset_*_total` from `/proc/spl/kstat/zfs/<pool>/objset-*`), and per-dataset live vs. snapshot space (`zfs_dataset_used_bytes`, `zfs_dataset_used_by_snapshots_bytes`).
 
 ## Operator commands
 
