@@ -36,7 +36,7 @@ stdenv.mkDerivation (finalAttrs: {
     pnpm = pnpm_12;
     fetcherVersion = 5;
     pnpmInstallFlags = t3code.pnpmFetchFlags;
-    hash = "sha256-tPs61LLG7IYK+/TR8qiIiGZxTxbJveIZu9yNiAuUeD4=";
+    hash = "sha256-TVlWzDjDJoueA3kyGnFTeRCVOAleNmPUW21AapeAwMw=";
   };
 
   strictDeps = true;
@@ -99,6 +99,9 @@ stdenv.mkDerivation (finalAttrs: {
       cp -R apps/desktop/dist-electron "$TMPDIR/runtime/"{node_modules,package.json} "$app/"
       rm -f "$app/node_modules/"{.modules.yaml,.pnpm-workspace-state-v1.json,.pnpm/lock.yaml}
       find "$app/node_modules" \( -name '*-linux-*-musl' -o -name '*-linux-*-musl@*' \) \
+        -prune -exec rm -rf {} +
+      # Koffi bundles glibc and musl addons in the same platform package.
+      find "$app/node_modules" -type d -path '*/@koromix/koffi-linux-*/musl_*' \
         -prune -exec rm -rf {} +
       find "$app" -name '*.map' -type f -delete
       find "$app" -type d -name .bin -prune -exec rm -rf {} +
