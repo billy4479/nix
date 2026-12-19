@@ -248,9 +248,7 @@ in
         clock.format = "{:%H:%M %a, %b %d}";
 
         stay-awake = {
-          type = "custom_button";
-          glyph = "mug";
-          tooltip = "Toggle stay awake (no idle or lid suspend)";
+          type = "caffeine";
           actions.left = "exec ${lib.getExe scripts.stay-awake} toggle";
         };
       };

@@ -2,25 +2,29 @@
 
 ## Stay awake
 
-**Mod+Shift+I** or the coffee-mug button in the bar toggles stay-awake mode on
-`portatilo`, with a desktop notification. While active:
+**Mod+Shift+I** or the caffeine button in the bar toggles stay-awake mode on
+`portatilo`, with a desktop notification and an active/inactive bar icon. While
+active:
 
-- swayidle skips its idle-suspend timeout, so the laptop keeps running unattended;
+- swayidle skips its idle timeouts (dimming, screen-off/locking, and
+  idle-suspend) and their resume actions, so the laptop stays awake and
+  unlocked unattended;
 - closing the lid does not suspend, because `stay-awake.service` holds a
   `handle-lid-switch` inhibitor with logind;
 - niri still turns off the internal panel when the lid closes, and external
   displays keep working.
 
-Idle dimming, screen-off/locking and their timeouts are unchanged, and explicit
-locking or suspending still works. The mode is per login: it starts off after
-logout or reboot.
+Explicit locking or suspending still works. The mode is per login: it starts off
+after logout or reboot.
 
 Implementation: the `stay-awake` script in `user/modules/scripts/packages.nix`
 starts and stops the `stay-awake` user unit defined in
-`user/modules/desktops/niri/default.nix`. The swayidle suspend command checks the
-unit state before suspending, and the polkit rule in
-`system/hosts/portatilo/default.nix` lets the user unit hold the lid-switch
-inhibitor. Check or change it from a terminal with:
+`user/modules/desktops/niri/default.nix`, which also syncs Noctalia's caffeine
+indicator (`ExecStartPost`/`ExecStopPost`) so the bar widget reflects active vs
+inactive state. The swayidle timeout and resume commands check the unit state
+before running, and the polkit rule in `system/hosts/portatilo/default.nix` lets
+the user unit hold the lid-switch inhibitor. Check or change it from a terminal
+with:
 
 ```sh
 stay-awake status

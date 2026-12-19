@@ -63,7 +63,7 @@ in
 
   # Toggles the stay-awake mode: while on, the stay-awake user unit holds a
   # logind handle-lid-switch inhibitor, so closing the lid does not suspend.
-  # The idle-suspend timeout checks `stay-awake status` before suspending.
+  # The swayidle timeouts check `stay-awake status` before running.
   stay-awake = pkgs.writeShellApplication {
     name = "stay-awake";
     runtimeInputs = [
@@ -100,10 +100,10 @@ in
 
         if [ "$state" = on ]; then
           systemctl --user start "$unit"
-          notify "Stay awake on" "Idle and lid-close suspend are disabled"
+          notify "Stay awake on" "Idle actions and lid-close suspend are disabled"
         else
           systemctl --user stop "$unit"
-          notify "Stay awake off" "Idle and lid-close suspend are back to normal"
+          notify "Stay awake off" "Idle actions and lid-close suspend are back to normal"
         fi
       '';
   };

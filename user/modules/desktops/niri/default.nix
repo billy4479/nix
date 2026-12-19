@@ -45,27 +45,38 @@ in
     extraArgs = [ "-d" ];
     timeouts =
       let
+        stayAwakeGuard = lib.optionalString (extraConfig.hostname == "portatilo") ''
+          ${lib.getExe scripts.stay-awake} status && exit 0
+        '';
+
         dim-screen = timeout: {
           inherit timeout;
           command = "${pkgs.writeShellScript "dim-screen"
             # sh
             ''
-              ${brightnessctl} --save && ${brightnessctl} set 25%
+              ${stayAwakeGuard}${brightnessctl} --save && ${brightnessctl} set 25%
             ''
           }";
-          resumeCommand = "${brightnessctl} --restore";
+          resumeCommand = "${pkgs.writeShellScript "restore-screen"
+            # sh
+            ''
+              ${stayAwakeGuard}${brightnessctl} --restore
+            ''
+          }";
         };
         power-off-screen = timeout: outputs: {
           inherit timeout;
           command = "${pkgs.writeShellScript "power-off-screen" (
             # sh
             ''
-              ${noctaliaCmd} msg session lock &&
+              ${stayAwakeGuard}${noctaliaCmd} msg session lock &&
             ''
             + (lib.strings.concatMapStringsSep " && " (output: "${niriCmd} msg output ${output} off") outputs)
           )}";
           resumeCommand = "${pkgs.writeShellScript "power-on-screen" (
-            lib.strings.concatMapStringsSep " && " (output: "${niriCmd} msg output ${output} on") outputs
+            # sh
+            "${stayAwakeGuard}"
+            + (lib.strings.concatMapStringsSep " && " (output: "${niriCmd} msg output ${output} on") outputs)
           )}";
 
         };
@@ -75,8 +86,7 @@ in
           command = "${pkgs.writeShellScript "suspend-if-not-powered"
             # sh
             ''
-              ${lib.getExe scripts.stay-awake} status && exit 0
-              [ "$(cat /sys/class/power_supply/AC*/online 2>/dev/null)" = 0 ] &&
+              ${stayAwakeGuard}[ "$(cat /sys/class/power_supply/AC*/online 2>/dev/null)" = 0 ] &&
                 ${noctaliaCmd} msg session lock-and-suspend
             ''
           }";
@@ -109,6 +119,8 @@ in
     };
     Service = {
       ExecStart = "${lib.getExe' pkgs.systemd "systemd-inhibit"} --what=handle-lid-switch --mode=block --who=stay-awake --why=stay-awake ${lib.getExe' pkgs.coreutils "sleep"} infinity";
+      ExecStartPost = "-${noctaliaCmd} msg caffeine-enable";
+      ExecStopPost = "-${noctaliaCmd} msg caffeine-disable";
       Restart = "no";
     };
   };
@@ -145,7 +157,7 @@ in
 
         "Mod+Shift+I" = lib.mkIf (extraConfig.hostname == "portatilo") {
           repeat = false;
-          hotkey-overlay.title = "Toggle stay awake (no idle or lid suspend)";
+          hotkey-overlay.title = "Toggle stay awake (disable idle and lid suspend)";
           action.spawn = [
             (lib.getExe scripts.stay-awake)
             "toggle"
