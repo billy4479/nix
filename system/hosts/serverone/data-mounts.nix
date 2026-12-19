@@ -15,6 +15,7 @@ let
     unique
     ;
   byPath = lib.listToAttrs (map (spec: lib.nameValuePair spec.path spec) unique);
+  pgDataset = byPath."/mnt/SSD/apps/postgresql/18".dataset;
   findmnt = lib.getExe' pkgs.util-linux "findmnt";
   args = lib.escapeShellArgs;
   exact = path: dataset: ''
@@ -45,6 +46,7 @@ let
           spec.dataset
           mounts.${spec.parent}
           (lib.boolToString (!spec.isCache))
+          (if spec.dataset == pgDataset then "standard" else "disabled")
         ]
       }
     ''

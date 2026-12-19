@@ -10,6 +10,8 @@ nix eval --json .#nixosConfigurations.serverone.config.polpetta.volumeDatasetPla
 
 Same-pool snapshots are crash-recovery points, not backups. Retention is configured in `snapshot-policy.nix`.
 
+Container volume datasets run with `sync=disabled` (disabling ZIL sync flushes to reduce SSD write amplification), except `ssd_pool/apps/postgresql-18`, which keeps `sync=standard`. This is enforced by `zfs-dataset-tuning.service` and applied at creation time by `provision-container-dataset.sh`.
+
 ## Migrating an existing populated path to a new dataset
 
 Before activating a generation that expects a new dedicated dataset for an already-populated host path (run as root over SSH, not from T3 Code):

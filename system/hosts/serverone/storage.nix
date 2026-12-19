@@ -10,6 +10,14 @@ let
   cacheMounts = lib.filterAttrs (_: spec: spec.isCache) activeVolumes;
   pgDataset = config.polpetta.volumeDatasetPlan."/mnt/SSD/apps/postgresql/18".dataset;
   torrentDataset = config.polpetta.volumeDatasetPlan."/mnt/HDD/torrent".dataset;
+  nonPgVolumeDatasets = lib.unique (
+    lib.filter (dataset: dataset != pgDataset) (
+      map (spec: spec.dataset) (lib.attrValues config.polpetta.volumeDatasetPlan)
+    )
+  );
+  disableZil = lib.concatMapStringsSep "\n" (
+    dataset: "tune ${lib.escapeShellArg dataset} sync disabled"
+  ) nonPgVolumeDatasets;
   intervals = [
     "frequent"
     "hourly"
@@ -92,8 +100,9 @@ in
     )
     // {
       # Align ZFS recordsize with workload IO patterns (16K for PostgreSQL 8K
-      # pages, 1M for large sequential media files). Changes apply to newly
-      # written blocks without disturbing existing data.
+      # pages, 1M for large sequential media files) and disable ZIL sync on
+      # non-PostgreSQL container volumes to reduce write amplification.
+      # Changes apply to newly written blocks without disturbing existing data.
       zfs-dataset-tuning = {
         description = "Apply workload-specific ZFS dataset tuning";
         wantedBy = [ "multi-user.target" ];
@@ -119,7 +128,9 @@ in
 
             tune ${lib.escapeShellArg pgDataset} recordsize 16384
             tune ${lib.escapeShellArg pgDataset} logbias throughput
+            tune ${lib.escapeShellArg pgDataset} sync standard
             tune ${lib.escapeShellArg torrentDataset} recordsize 1048576
+            ${disableZil}
           '';
       };
     };

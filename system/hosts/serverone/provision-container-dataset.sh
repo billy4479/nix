@@ -1,4 +1,4 @@
-target=$1 dataset=$2 parent=$3 snapshot=$4
+target=$1 dataset=$2 parent=$3 snapshot=$4 sync=$5
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
 # Multiple references to a named dataset may start at once.
@@ -34,7 +34,7 @@ if [[ -e $target ]]; then
 fi
 
 zfs create -o "mountpoint=$target" -o acltype=posix -o xattr=sa \
-  -o "com.sun:auto-snapshot=$snapshot" "$dataset"
+  -o "com.sun:auto-snapshot=$snapshot" -o "sync=$sync" "$dataset"
 [[ $(findmnt -nro SOURCE --mountpoint "$target") == "$dataset" ]] || fail "$dataset did not mount at $target"
 if ((${#metadata[@]})); then
   chown -- "${metadata[0]}" "$target"
