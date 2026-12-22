@@ -127,7 +127,9 @@ let
       HostName 10.0.1.1
     Host vps-proxy
       HostName external.${domain}
-    Host computerone portatilo serverone vps-proxy
+    Host win11-box
+      HostName 100.64.0.12
+    Host computerone portatilo serverone vps-proxy win11-box
       User billy
       IdentityFile ${home}/.ssh/id_ed25519
       IdentitiesOnly yes
