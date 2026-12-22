@@ -28,6 +28,7 @@ in
       entrypoint = [ (lib.getExe pkgs.immich) ];
 
       id = 3;
+      egress.internet = true;
       memory = "4g";
       volumes = [
         {

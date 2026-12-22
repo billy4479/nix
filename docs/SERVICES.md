@@ -15,5 +15,6 @@ Option schemas, types, and assertions live in [`services/module.nix`](../service
 | `admin-only` | Headscale `group:admin` over `tailscale0` on dedicated IP `10.0.2.6:443` | `web` |
 
 - Default-deny nftables hooks (`polpetta-raw-firewall.service`) block unsolicited routed and same-bridge traffic to service container IPs unless matched by a declared `raw` port, nginx -> `web.port`, or `web.integrationClients`.
+- Routed container egress is also default-deny in `polpetta-raw-firewall.service`: containers cannot initiate outbound connections to the internet, tailnet, or LAN unless opted in with `container.egress.internet = true` or `container.egress.tailnet = true` (LAN initiation is always blocked; drops log as `polpetta-egress-drop: `).
 - Canonical web domains default to `<name>.polpetta.online` (single-label hosts under `polpetta.online`). Static sites (`polpetta.online` apex, `qr.polpetta.online`) live under `sites/` and are wired directly in nginx.
 - Both `serverone` and `vps-proxy` import `services/services/`, so host-specific options (sops secrets, sysctls, firewall) in service files must be gated with `lib.mkIf ((options.polpetta or { }) ? containers)`.

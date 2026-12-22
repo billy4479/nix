@@ -30,6 +30,7 @@ in
       entrypoint = [ (lib.getExe pkgs.qbittorrent-nox) ];
 
       inherit id;
+      egress.internet = true;
 
       environment = {
         HOME = "/config";

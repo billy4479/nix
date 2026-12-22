@@ -86,6 +86,7 @@ in
   polpetta.services.${name} = {
     container = {
       id = 20;
+      egress.internet = true;
 
       # server.toml launches Server by name from the container PATH.
       copyToRoot = [ pkgs.lunamultiplayer-server ];

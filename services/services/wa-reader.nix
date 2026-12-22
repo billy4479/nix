@@ -13,6 +13,7 @@ in
   polpetta.services.${name} = {
     container = {
       id = 35;
+      egress.internet = true;
       memory = "512m";
       entrypoint = [ (lib.getExe' pkgs.wa-reader "wa-reader-server") ];
 

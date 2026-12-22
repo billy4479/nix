@@ -115,6 +115,7 @@ in
 
   polpetta.containers.${name} = {
     inherit id;
+    egress.internet = true;
     # The renewal timer invokes certbot by name through exec-in-container.
     copyToRoot = [
       (pkgs.certbot.withPlugins (plugins: [ plugins.certbot-dns-cloudflare ]))

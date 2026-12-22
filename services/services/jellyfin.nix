@@ -122,6 +122,7 @@ in
       ];
 
       id = containerId;
+      egress.internet = true;
       # Jellyfin + ffmpeg peak around ~500MB; the rest covers the RAM-backed
       # /transcode tmpfs (tmpfs pages count toward the container memory limit).
       memory = "6g";

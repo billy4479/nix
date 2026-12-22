@@ -100,6 +100,7 @@ in
   polpetta.services.${name} = {
     container = {
       id = 13;
+      egress.internet = true;
 
       copyToRoot = [
         imageRoot

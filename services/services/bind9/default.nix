@@ -37,6 +37,7 @@ in
       ];
 
       inherit id;
+      egress.internet = true;
       capabilities = [ "CAP_NET_BIND_SERVICE" ];
       dns = null;
 

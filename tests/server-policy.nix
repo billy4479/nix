@@ -111,6 +111,22 @@ assert lib.assertMsg (
 assert lib.assertMsg
   (lib.elem "derper-derp-cert-sync.service" vps.systemd.services.derper-derp.after)
   "derper-derp must start after derper-derp-cert-sync";
+assert lib.assertMsg (lib.all
+  (
+    name:
+    let
+      egress = serverone.polpetta.containers.${name}.egress;
+    in
+    !egress.internet && !egress.tailnet
+  )
+  [
+    "nginx"
+    "postgresql"
+    "immich-redis"
+    "affine-valkey"
+    "outline-valkey"
+  ]
+) "Reverse proxy and database/cache containers must not allow routed egress";
 assert lib.assertMsg (lib.all (host: !(lib.hasSuffix ".internal.${domain}" host))
   serverone.polpetta.generated.rebindNames
 ) "rebindNames must not include legacy .internal.${domain} hosts";
@@ -119,6 +135,11 @@ pkgs.runCommand "server-security-policy-test"
     nativeBuildInputs = [ pkgs.bind ];
   } # sh
   ''
+    grep -F 'chain container_egress {' ${serverone.polpetta.generated.rawFirewallFile} >/dev/null
+    grep -F 'jump container_egress' ${serverone.polpetta.generated.rawFirewallFile} >/dev/null
+    grep -F 'limit rate 5/minute log prefix "polpetta-egress-drop: "' ${serverone.polpetta.generated.rawFirewallFile} >/dev/null
+    grep -Fx 'counter drop' ${serverone.polpetta.generated.rawFirewallFile} >/dev/null
+
     if grep -F '.internal.${domain}' ${serverone.polpetta.generated.nginxVhostsFile}; then
       echo "nginx vhosts must not include legacy .internal.${domain} hosts" >&2
       exit 1

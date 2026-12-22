@@ -43,6 +43,7 @@ in
   polpetta.services.${name} = {
     container = {
       id = 26;
+      egress.internet = true;
 
       entrypoint = [ (lib.getExe pkgs.quote-bot) ];
 

@@ -69,6 +69,9 @@ let
                 web.domain
               else
                 "${name}.${domain}";
+            egress = lib.concatStringsSep ", " (
+              lib.optional c.egress.internet "internet" ++ lib.optional c.egress.tailnet "tailnet"
+            );
             limits = lib.concatStringsSep " / " (
               lib.optional (c.memory != null) "mem=${c.memory}"
               ++ lib.optional (c.cpus != null) "cpus=${toString c.cpus}"
@@ -77,13 +80,13 @@ let
               )
             );
           in
-          "| ${name} | ${toString c.id} | 10.0.1.${toString c.id} | ${access} | ${webDomain} | ${
-            if limits == "" then "-" else limits
-          } |";
+          "| ${name} | ${toString c.id} | 10.0.1.${toString c.id} | ${access} | ${
+            if egress == "" then "-" else egress
+          } | ${webDomain} | ${if limits == "" then "-" else limits} |";
         table = lib.concatStringsSep "\n" (
           [
-            "| Container | ID | IP | Access | Domain | Overrides |"
-            "| --- | ---: | --- | --- | --- | --- |"
+            "| Container | ID | IP | Access | Egress | Domain | Overrides |"
+            "| --- | ---: | --- | --- | --- | --- | --- |"
           ]
           ++ map row sortedNames
         );

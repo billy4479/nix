@@ -3,6 +3,7 @@
   polpetta.services.seerr = {
     container = {
       id = 29;
+      egress.internet = true;
       entrypoint = [ (lib.getExe pkgs.seerr) ];
       environment = {
         CONFIG_DIRECTORY = "/config";

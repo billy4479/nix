@@ -25,6 +25,7 @@ in
   polpetta.services.radarr = {
     container = {
       id = 7;
+      egress.internet = true;
 
       entrypoint = [ (lib.getExe pkgs.radarr) ];
       copyToRoot = [ qbitCleanup ];

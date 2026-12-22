@@ -39,6 +39,7 @@ in
   polpetta.services.${name} = {
     container = {
       id = 135;
+      egress.internet = true;
 
       entrypoint = [ (lib.getExe pkgs.mircrewrr) ];
 

@@ -24,6 +24,7 @@ in
   polpetta.services.bazarr = {
     container = {
       id = 36;
+      egress.internet = true;
 
       entrypoint = [ (lib.getExe pkgs.bazarr) ];
       cmd = [

@@ -25,6 +25,7 @@ in
   polpetta.services.headscale = {
     container = {
       id = 15;
+      egress.internet = true;
 
       # Keep the administration CLI on PATH for exec-in-container.
       copyToRoot = [ pkgs.headscale ];

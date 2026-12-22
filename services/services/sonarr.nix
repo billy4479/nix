@@ -25,6 +25,7 @@ in
   polpetta.services.sonarr = {
     container = {
       id = 9;
+      egress.internet = true;
 
       entrypoint = [ (lib.getExe pkgs.sonarr) ];
       copyToRoot = [ qbitCleanup ];

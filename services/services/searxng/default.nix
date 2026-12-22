@@ -17,6 +17,7 @@ in
   polpetta.services.${name} = {
     container = {
       id = 19;
+      egress.internet = true;
 
       entrypoint = [ (lib.getExe pkgs.searxng) ];
 

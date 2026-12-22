@@ -195,6 +195,10 @@ in
   polpetta.services.t3code = {
     container = {
       inherit id uid;
+      egress = {
+        internet = true;
+        tailnet = true;
+      };
       workingDirectory = "/workspace";
       copyToRoot = [
         runtime

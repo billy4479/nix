@@ -6,6 +6,7 @@ in
 {
   polpetta.services.jackett = {
     container = {
+      egress.internet = true;
       entrypoint = [ (lib.getExe pkgs.jackett) ];
       environment = {
         HOME = "/config";

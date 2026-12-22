@@ -6,6 +6,7 @@ in
   polpetta.services.byparr = {
     container = {
       inherit id;
+      egress.internet = true;
 
       entrypoint = [
         (pkgs.writeShellScript "byparr-entrypoint" # sh

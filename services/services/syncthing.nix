@@ -59,6 +59,10 @@
       ];
 
       id = 2;
+      egress = {
+        internet = true;
+        tailnet = true;
+      };
       # T3 Code and Syncthing must both own synchronized workspace files so
       # that permission synchronization does not revoke either service's access.
       uid = 5021;

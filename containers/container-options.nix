@@ -148,6 +148,20 @@ lib.types.submodule (
         description = "DNS server written to /etc/resolv.conf inside the container.";
       };
 
+      egress = {
+        internet = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = "Allow initiating outbound connections to the public internet.";
+        };
+
+        tailnet = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = "Allow initiating outbound connections to tailnet peers over tailscale0.";
+        };
+      };
+
       tmpfs = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [ "/tmp:size=128m" ];

@@ -156,6 +156,7 @@ let
       adminIngress
       preview
       ;
+    containers = if hasContainers then config.polpetta.containers else { };
     nginxAddress =
       if hasContainers && config.polpetta.containers ? nginx then
         "10.0.1.${toString config.polpetta.containers.nginx.id}"

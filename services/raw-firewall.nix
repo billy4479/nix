@@ -3,6 +3,7 @@
 {
   lib,
   services,
+  containers ? { },
   nginxAddress ? null,
   adminIngress ? null,
   preview ? {
@@ -11,6 +12,17 @@
 }:
 let
   addressOf = svc: "10.0.1.${toString svc.container.id}";
+  containerAddressOf = container: "10.0.1.${toString container.id}";
+  containerList = lib.attrValues containers;
+  internetEgressAddresses = map containerAddressOf (lib.filter (c: c.egress.internet) containerList);
+  tailnetEgressAddresses = map containerAddressOf (lib.filter (c: c.egress.tailnet) containerList);
+  nonPublicCidrs = [
+    "10.0.0.0/8"
+    "100.64.0.0/10"
+    "169.254.0.0/16"
+    "172.16.0.0/12"
+    "192.168.0.0/16"
+  ];
   entries = lib.concatMap (
     svc:
     map (raw: {
@@ -84,6 +96,23 @@ let
       ) (lib.attrValues services)
       ++ lib.optional (services != { }) "ip daddr ${set (map addressOf (lib.attrValues services))} drop"
     );
+  egressRules = lib.concatStringsSep "\n" (
+    [
+      ''iifname != "containers0" return''
+      ''oifname "containers0" return''
+      "ct state established,related return"
+    ]
+    ++ lib.optional (
+      tailnetEgressAddresses != [ ]
+    ) ''oifname "tailscale0" ip saddr ${set tailnetEgressAddresses} return''
+    ++
+      lib.optional (internetEgressAddresses != [ ])
+        ''oifname { "enp2s0", "wg0" } ip daddr != ${set nonPublicCidrs} ip saddr ${set internetEgressAddresses} return''
+    ++ [
+      ''limit rate 5/minute log prefix "polpetta-egress-drop: "''
+      "counter drop"
+    ]
+  );
 in
 {
   ruleset = # nftables
@@ -112,9 +141,15 @@ in
         chain raw_ports {
           ${ingressRules true}
         }
+        ${lib.optionalString (containers != { }) ''
+          chain container_egress {
+            ${egressRules}
+          }
+        ''}
         chain forward {
           type filter hook forward priority -10; policy accept;
           jump raw_ports
+          ${lib.optionalString (containers != { }) "jump container_egress"}
         }
       }
       table bridge polpetta_raw {
