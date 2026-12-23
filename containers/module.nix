@@ -265,6 +265,7 @@ let
             ${ipBin} -n ${lib.escapeShellArg name} addr add ${ip}/24 dev eth0
             ${ipBin} -n ${lib.escapeShellArg name} link set eth0 up
             ${ipBin} -n ${lib.escapeShellArg name} route add default via 10.0.1.1
+            ${ipBin} -n ${lib.escapeShellArg name} route add 100.64.0.0/10 via 10.0.1.1 mtu lock 1280
             ${sysctlLines}
           '';
         postStop = # sh

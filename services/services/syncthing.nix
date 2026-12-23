@@ -12,6 +12,9 @@
         XDG_CACHE_HOME = "/tmp";
         STHOMEDIR = "/var/syncthing/config";
         STGUIADDRESS = "0.0.0.0:8384";
+        # Disable UDP GSO so quic-go does not emit >1280B coalesced skbs over
+        # veth that fail DF forwarding onto tailscale0 (MTU 1280).
+        QUIC_GO_DISABLE_GSO = "true";
       };
 
       volumes = [

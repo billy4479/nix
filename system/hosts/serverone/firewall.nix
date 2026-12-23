@@ -32,6 +32,9 @@
             # in the same chain as bridge MASQ; accept in a separate NAT chain
             # would not prevent later hooks from masquerading the packet.
             ip saddr ${qbtIp} oifname "wg0" return
+            # Tailnet peers route 10.0.1.0/24 directly via serverone; preserve
+            # container source IPs to avoid symmetric UDP conntrack collisions.
+            ip saddr 10.0.1.0/24 oifname "tailscale0" return
             # Bridge egress NAT for 10.0.1.0/24.
             ip saddr 10.0.1.0/24 ip daddr != { 10.0.1.0/24, 224.0.0.0/4 } masquerade
 
