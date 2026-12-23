@@ -57,7 +57,7 @@
 
     # Tailnet-only sync directly to the container IP (10.0.1.2).
     # Clients use QUIC over Tailscale; TCP is restricted to pixel-10a as a
-    # temporary workaround for SyncUP v1.1.16 (see docs/SYNCTHING.md).
+    # workaround for QUIC over Android's Tailscale TUN (see docs/SYNCTHING.md).
     raw = [
       {
         port = 22000;
