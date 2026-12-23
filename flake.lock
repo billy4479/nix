@@ -778,7 +778,8 @@
         "sops-nix": "sops-nix",
         "spicetify-nix": "spicetify-nix",
         "uv2nix": "uv2nix",
-        "wa-backup": "wa-backup"
+        "wa-backup": "wa-backup",
+        "yt": "yt"
       }
     },
     "secrets-repo": {
@@ -948,6 +949,29 @@
       "original": {
         "owner": "Supreeeme",
         "repo": "xwayland-satellite",
+        "type": "github"
+      }
+    },
+    "yt": {
+      "inputs": {
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798024971,
+        "narHash": "sha256-tYjAO6IbHC8usUTPg80YQSIM5uUYbotIkmXhP9JNBnc=",
+        "owner": "billy4479",
+        "repo": "yt",
+        "rev": "c9a8ed39140f4d36e96edcd34b4b9c1213bec133",
+        "type": "github"
+      },
+      "original": {
+        "owner": "billy4479",
+        "repo": "yt",
         "type": "github"
       }
     }
