@@ -1,19 +1,9 @@
 {
   pkgs,
   lib,
-  options,
   ...
 }:
 {
-  # TODO: Not sure if this is needed
-  networking.firewall = lib.mkIf ((options.polpetta or { }) ? containers) {
-    allowedTCPPorts = [ 22000 ];
-    allowedUDPPorts = [
-      22000
-      21027
-    ];
-  };
-
   polpetta.services.syncthing = {
     container = {
       entrypoint = [ (lib.getExe pkgs.syncthing) ];
@@ -23,11 +13,6 @@
         STHOMEDIR = "/var/syncthing/config";
         STGUIADDRESS = "0.0.0.0:8384";
       };
-      ports = [
-        "22000:22000/tcp"
-        "22000:22000/udp"
-        "21027:21027/udp"
-      ];
 
       volumes = [
         {
@@ -60,7 +45,6 @@
 
       id = 2;
       egress = {
-        internet = true;
         tailnet = true;
       };
       # T3 Code and Syncthing must both own synchronized workspace files so
@@ -68,24 +52,13 @@
       uid = 5021;
     };
 
-    # Host-published only; no VPS forward. Preserve existing peer reachability.
+    # Tailnet-only QUIC sync directly to the container IP (10.0.1.2:22000/udp).
     raw = [
       {
         port = 22000;
-        access = "local";
-        allowedSources = [ "0.0.0.0/0" ];
-      }
-      {
-        port = 22000;
         proto = "udp";
-        access = "local";
-        allowedSources = [ "0.0.0.0/0" ];
-      }
-      {
-        port = 21027;
-        proto = "udp";
-        access = "local";
-        allowedSources = [ "0.0.0.0/0" ];
+        access = "tailnet";
+        allowedSources = [ "100.64.0.0/10" ];
       }
     ];
 

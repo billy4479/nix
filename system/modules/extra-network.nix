@@ -19,5 +19,7 @@
         to = 1764;
       }
     ];
+    # Syncthing QUIC over Tailscale
+    interfaces.tailscale0.allowedUDPPorts = [ 22000 ];
   };
 }
