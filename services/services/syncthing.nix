@@ -55,13 +55,21 @@
       uid = 5021;
     };
 
-    # Tailnet-only QUIC sync directly to the container IP (10.0.1.2:22000/udp).
+    # Tailnet-only sync directly to the container IP (10.0.1.2).
+    # Clients use QUIC over Tailscale; TCP is restricted to pixel-10a as a
+    # temporary workaround for SyncUP v1.1.16 (see docs/SYNCTHING.md).
     raw = [
       {
         port = 22000;
         proto = "udp";
         access = "tailnet";
         allowedSources = [ "100.64.0.0/10" ];
+      }
+      {
+        port = 22000;
+        proto = "tcp";
+        access = "tailnet";
+        allowedSources = [ "100.64.0.1/32" ];
       }
     ];
 
