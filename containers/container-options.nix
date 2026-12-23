@@ -148,6 +148,12 @@ lib.types.submodule (
         description = "DNS server written to /etc/resolv.conf inside the container.";
       };
 
+      mtu = lib.mkOption {
+        type = lib.types.nullOr lib.types.ints.positive;
+        default = null;
+        description = "Optional MTU for the container's eth0 interface (e.g. 1280 for Tailscale-only QUIC services).";
+      };
+
       egress = {
         internet = lib.mkOption {
           type = lib.types.bool;

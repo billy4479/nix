@@ -263,6 +263,9 @@ let
             ${ipBin} link set ${vethHost} master ${bridgeName} up
             ${ipBin} -n ${lib.escapeShellArg name} link set lo up
             ${ipBin} -n ${lib.escapeShellArg name} addr add ${ip}/24 dev eth0
+            ${lib.optionalString (
+              cfg.mtu != null
+            ) "${ipBin} -n ${lib.escapeShellArg name} link set eth0 mtu ${toString cfg.mtu}"}
             ${ipBin} -n ${lib.escapeShellArg name} link set eth0 up
             ${ipBin} -n ${lib.escapeShellArg name} route add default via 10.0.1.1
             ${ipBin} -n ${lib.escapeShellArg name} route add 100.64.0.0/10 via 10.0.1.1 mtu lock 1280

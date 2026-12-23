@@ -12,9 +12,6 @@
         XDG_CACHE_HOME = "/tmp";
         STHOMEDIR = "/var/syncthing/config";
         STGUIADDRESS = "0.0.0.0:8384";
-        # Disable UDP GSO so quic-go does not emit >1280B coalesced skbs over
-        # veth that fail DF forwarding onto tailscale0 (MTU 1280).
-        QUIC_GO_DISABLE_GSO = "true";
       };
 
       volumes = [
@@ -47,6 +44,9 @@
       ];
 
       id = 2;
+      # Match tailscale0's 1280 MTU on eth0 itself so quic-go's IP_PMTUDISC_PROBE
+      # socket gets EMSGSIZE on >1280B packets and falls back to 1200B.
+      mtu = 1280;
       egress = {
         tailnet = true;
       };
