@@ -74,7 +74,12 @@
     useRoutingFeatures = lib.mkForce "server";
   };
 
-  systemd.services.tailscaled.environment.TS_DEBUG_FIREWALL_MODE = "nftables";
+  systemd.services.tailscaled.environment = {
+    TS_DEBUG_FIREWALL_MODE = "nftables";
+    # Prevent TUN UDP GRO from coalescing >1280B UDP skbs on tailscale0 that
+    # stall QUIC handshakes when forwarded into containers (e.g. syncthing).
+    TS_TUN_DISABLE_UDP_GRO = "true";
+  };
 
   systemd.services.tailscaled-autoconnect = {
     wants = [
