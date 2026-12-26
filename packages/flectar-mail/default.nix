@@ -41,16 +41,16 @@ let
 in
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "flectar-mail";
-  version = "0.1.0-beta.1";
+  version = "0.1.0-beta.2";
 
   src = fetchFromGitHub {
     owner = "flectar";
     repo = "mail";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-MFLPo4pgiLPs6rQ9RgD4sv4P9Px3Qzj4il2KmTD44L0=";
+    hash = "sha256-8t/gYnddQjDsTD2Y9udOjzXNH6MJH+Oaz5euSX2d6C4=";
   };
 
-  cargoHash = "sha256-PmuCdB2f721HQaC95X486pB5d1vUCfASYyWEbO+CwPw=";
+  cargoHash = "sha256-pTwxDgyXhQ/7kSdQe1x//+GtxEpGlheDKkVqBD8V8bM=";
 
   strictDeps = true;
 
