@@ -52,6 +52,6 @@ failed updates stay uncommitted. Packages with existing local changes are skippe
 and reported as failures, and unrelated changes are not included in commits.
 Running a per-package script directly does not commit anything.
 
-Requirements: nix with flakes, `curl` and `jq`; `nix-update` is fetched from
-the flake's locked Nixpkgs when not installed. Set `GITHUB_TOKEN` to raise the
+Requirements: nix with flakes, `curl` and `jq`; `nix-update` is run via
+`.#nix-update` (wrapped with Determinate Nix). Set `GITHUB_TOKEN` to raise the
 GitHub API rate limit.

@@ -11,11 +11,30 @@ info() {
   printf '%s: %s\n' "${PKG:-update}" "$*"
 }
 
+_ensure_determinate_nix() {
+  if [[ -n ${_DETERMINATE_NIX_READY:-} ]]; then
+    return
+  fi
+  if ! nix --version 2>/dev/null | grep -q 'Determinate Nix'; then
+    local bin
+    bin="$(nix build --no-link --print-out-paths '.#determinate-nix^out')/bin"
+    export PATH="$bin:$PATH"
+    hash -d nix 2>/dev/null || true
+  fi
+  export _DETERMINATE_NIX_READY=1
+}
+
 require_cmds() {
-  local cmd
+  local cmd needs_nix=0
   for cmd in "$@"; do
     command -v "$cmd" >/dev/null || die "$cmd is required but not installed"
+    if [[ $cmd == nix ]]; then
+      needs_nix=1
+    fi
   done
+  if ((needs_nix)); then
+    _ensure_determinate_nix
+  fi
 }
 
 # Repository root: prefer the checkout the calling script lives in, fall back
@@ -34,13 +53,10 @@ update_repo_root() {
   die "cannot locate the repository root; run from a checkout of this flake"
 }
 
-# Use the flake's locked nixpkgs when nix-update isn't installed.
+# Run the flake's nix-update (wrapped with determinate-nix).
 nix_update() {
-  if command -v nix-update >/dev/null; then
-    nix-update "$@"
-  else
-    nix run --inputs-from . nixpkgs#nix-update -- "$@"
-  fi
+  _ensure_determinate_nix
+  nix run .#nix-update -- "$@"
 }
 
 nix_eval() { # attribute expression, e.g. `nix_eval derper.version`
