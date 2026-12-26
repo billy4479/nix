@@ -25,7 +25,6 @@ let
         wrapProgram "$out/bin/opencode" \
           --prefix PATH : ${path} \
           --set AGENTUP_URL "https://agent-up.${domain}" \
-          --set BYPARR_URL "https://byparr.${domain}" \
           --set SEARXNG_BASE_URL "https://searxng.${domain}" \
           --set SEARXNG_SAFE_SEARCH 0
       '';

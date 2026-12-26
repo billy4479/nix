@@ -70,6 +70,17 @@ PRODUCT_HTML = """
 
 
 class AmazonCliTest(unittest.TestCase):
+    def test_resolve_byparr_url(self) -> None:
+        with mock.patch.dict(
+            amazon.os.environ, {"BYPARR_URL": "https://byparr.example/"}, clear=True
+        ):
+            self.assertEqual(amazon.resolve_byparr_url(), "https://byparr.example")
+        with (
+            mock.patch.dict(amazon.os.environ, {}, clear=True),
+            self.assertRaises(ValueError),
+        ):
+            amazon.resolve_byparr_url()
+
     def test_normalize_domain(self) -> None:
         self.assertEqual(amazon.normalize_domain("Amazon.IT"), "amazon.it")
         self.assertEqual(
@@ -276,6 +287,11 @@ class AmazonCliTest(unittest.TestCase):
     def test_main_product_text_uses_url_domain(self) -> None:
         stdout = io.StringIO()
         with (
+            mock.patch.dict(
+                amazon.os.environ,
+                {"BYPARR_URL": "https://byparr.example"},
+                clear=True,
+            ),
             mock.patch.object(
                 amazon,
                 "fetch_page",
@@ -295,6 +311,11 @@ class AmazonCliTest(unittest.TestCase):
     def test_main_error_output(self) -> None:
         stderr = io.StringIO()
         with (
+            mock.patch.dict(
+                amazon.os.environ,
+                {"BYPARR_URL": "https://byparr.example"},
+                clear=True,
+            ),
             mock.patch.object(
                 amazon, "fetch_page", side_effect=amazon.AmazonError("blocked")
             ),

@@ -12,7 +12,6 @@ import urllib.request
 from bs4 import BeautifulSoup
 
 BYPARR_URL_ENV = "BYPARR_URL"
-DEFAULT_BYPARR_URL = "https://byparr.polpetta.online"
 DOMAIN_ENV = "AMAZON_DOMAIN"
 DEFAULT_DOMAIN = "amazon.it"
 BYPARR_MAX_TIMEOUT_SECONDS = 120
@@ -87,8 +86,10 @@ def resolve_domain(value: str | None = None, inferred: str | None = None) -> str
 
 
 def resolve_byparr_url() -> str:
-    value = os.environ.get(BYPARR_URL_ENV) or DEFAULT_BYPARR_URL
-    return value.strip().rstrip("/")
+    value = (os.environ.get(BYPARR_URL_ENV) or "").strip().rstrip("/")
+    if not value:
+        raise ValueError(f"{BYPARR_URL_ENV} is not set")
+    return value
 
 
 def build_search_url(domain: str, query: str, page: int = 1) -> str:
@@ -497,7 +498,7 @@ def format_product(product: dict) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="amazon",
+        prog="amazon-cli",
         description="Search Amazon and read product pages through Byparr.",
     )
     subcommands = parser.add_subparsers(dest="command", required=True)

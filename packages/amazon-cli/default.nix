@@ -1,5 +1,7 @@
 {
+  byparrUrl ? "https://byparr.polpetta.online",
   lib,
+  makeWrapper,
   python3,
   runCommand,
   stdenvNoCC,
@@ -16,13 +18,20 @@ stdenvNoCC.mkDerivation {
   version = "0.1.0";
   src = sources;
 
+  nativeBuildInputs = [ makeWrapper ];
   buildInputs = [ pythonEnv ];
 
   installPhase = # sh
     ''
       runHook preInstall
-      install -Dm755 amazon.py "$out/bin/amazon"
+      install -Dm755 amazon.py "$out/bin/amazon-cli"
       runHook postInstall
+    '';
+
+  postFixup = # sh
+    ''
+      wrapProgram "$out/bin/amazon-cli" \
+        --set-default BYPARR_URL "${byparrUrl}"
     '';
 
   passthru.tests.unit =
@@ -36,6 +45,6 @@ stdenvNoCC.mkDerivation {
 
   meta = {
     description = "CLI for searching Amazon and reading product pages through Byparr";
-    mainProgram = "amazon";
+    mainProgram = "amazon-cli";
   };
 }
