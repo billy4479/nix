@@ -22,13 +22,13 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "t3code";
-  version = "0.1.17";
+  version = "0.1.18";
 
   src = fetchFromGitHub {
     owner = "pingdotgg";
     repo = "t3code";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-S9Rq49GulW3bryT66IfT1wvAtw5zswnT8JvfPwgxazM=";
+    hash = "sha256-XZCFcfX3hXEYxmWjqo+18tLf/pGuvkUye1K8WXK9L04=";
   };
 
   pnpmWorkspaces = [
@@ -56,7 +56,7 @@ stdenv.mkDerivation (finalAttrs: {
     pnpm = pnpm_12;
     fetcherVersion = 5;
     pnpmInstallFlags = finalAttrs.pnpmFetchFlags;
-    hash = "sha256-iWLKrQvS61cizj2Y+e5soIkEB2KOvfyIZAG6BMAPjQY=";
+    hash = "sha256-Fj7ogP8EB2zpn4ORjfUBkIb4W2hRqwKQO9UnQconQX0=";
   };
 
   # pnpm 12.26+ resolves `catalog:` before matching versioned overrides like

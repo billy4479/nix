@@ -36,7 +36,7 @@ stdenv.mkDerivation (finalAttrs: {
     pnpm = pnpm_12;
     fetcherVersion = 5;
     pnpmInstallFlags = t3code.pnpmFetchFlags;
-    hash = "sha256-TVlWzDjDJoueA3kyGnFTeRCVOAleNmPUW21AapeAwMw=";
+    hash = "sha256-rG/yKyfYzgOBZk4uas57J/nJ7GOcESC2vovU0KDcrVU=";
   };
 
   strictDeps = true;
