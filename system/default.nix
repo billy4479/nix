@@ -9,10 +9,10 @@
     ./modules/bootloader.nix
     ./modules/secrets.nix
     ./modules/ssh.nix
+    (if extraConfig.isServer then ./modules/network-server.nix else ./modules/network-desktop.nix)
   ]
   ++ lib.optionals (!extraConfig.minimal) [
     ./modules/locale.nix
-    ./modules/network.nix
     ./modules/nix.nix
     ./modules/sensors.nix
   ]

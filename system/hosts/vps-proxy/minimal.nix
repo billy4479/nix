@@ -133,17 +133,6 @@ in
     ]
   );
 
-  # Replace NetworkManager + ModemManager + wpa_supplicant + polkit with
-  # systemd-networkd and systemd-resolved (both already part of systemd).
-  # Keep wireguard-wg0.service (not networkd netdev) so edge-forwarding,
-  # prometheus-node-exporter, and sops restartUnits keep working as expected.
-  networking = {
-    useNetworkd = true;
-    useDHCP = true;
-    wireguard.useNetworkd = false;
-  };
-  services.resolved.enable = true;
-
   # vps-proxy decrypts sops secrets with age only, never GPG; clearing the
   # default RSA SSH key fallback stops sops-nix from pulling in gnupg + openldap.
   sops.gnupg.sshKeyPaths = [ ];

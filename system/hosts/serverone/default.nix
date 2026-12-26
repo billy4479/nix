@@ -50,7 +50,15 @@
   networking = {
     hostId = "d3cb129c";
     hostName = "serverone";
-    interfaces.enp2s0.wakeOnLan.enable = true;
+    useDHCP = false;
+    interfaces.enp2s0 = {
+      useDHCP = true;
+      wakeOnLan.enable = true;
+    };
+    nameservers = [
+      "8.8.8.8"
+      "1.1.1.1"
+    ];
   };
 
   # Provision the wildcard lineage before deploying (docs/AGENT_PREVIEW.md).

@@ -312,11 +312,12 @@ let
 
         preStart = # sh
           ''
+                        
             ${volumeDirScript {
               inherit uid gid;
               inherit (cfg) volumes;
             }}
-            ${cfg.extraPreStart}
+                        ${cfg.extraPreStart}
           '';
 
         serviceConfig = {
@@ -445,6 +446,10 @@ in
         map (c: c.systemd) containerConfigs
         ++ [
           {
+            network.networks."40-${bridgeName}" = lib.mkIf config.networking.useNetworkd {
+              networkConfig.ConfigureWithoutCarrier = true;
+              linkConfig.RequiredForOnline = "no";
+            };
             slices.all-containers = {
               description = "Slice for all sandboxed containers";
             };

@@ -37,6 +37,10 @@ in
       prefixLength = 30;
     }
   ];
+  systemd.network.networks."40-${bridge}" = lib.mkIf config.networking.useNetworkd {
+    networkConfig.ConfigureWithoutCarrier = true;
+    linkConfig.RequiredForOnline = "no";
+  };
   boot.kernel.sysctl."net.ipv4.ip_forward" = lib.mkDefault 1;
   networking.firewall.extraForwardRules = lib.mkAfter ''
     iifname "${bridge}" oifname "${uplink}" ip saddr ${ip} accept
