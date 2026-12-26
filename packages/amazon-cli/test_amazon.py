@@ -65,6 +65,9 @@ PRODUCT_HTML = """
 <div id="productDescription"> A compact adapter. </div>
 <img id="landingImage" src="https://example.test/small.jpg"
      data-old-hires="https://example.test/large.jpg">
+<script>
+'colorImages': { 'initial': A.$.parseJSON('[{"hiRes":"https://example.test/large.jpg","large":"https://example.test/thumb.jpg"},{"hiRes":"https://example.test/second.jpg","large":"https://example.test/second-small.jpg"}]')},
+</script>
 </body></html>
 """
 
@@ -253,6 +256,36 @@ class AmazonCliTest(unittest.TestCase):
         )
         self.assertEqual(product["description"], "A compact adapter.")
         self.assertEqual(product["image"], "https://example.test/large.jpg")
+        self.assertEqual(
+            product["images"],
+            [
+                "https://example.test/large.jpg",
+                "https://example.test/second.jpg",
+            ],
+        )
+
+    def test_parse_images_falls_back_to_alt_images(self) -> None:
+        product = amazon.parse_product(
+            """
+            <html><body>
+            <span id="productTitle">Fallback</span>
+            <img id="landingImage" src="https://example.test/main.jpg">
+            <div id="altImages">
+              <img src="https://example.test/alt1.jpg">
+              <img src="https://example.test/play-icon-overlay.png">
+            </div>
+            </body></html>
+            """,
+            "B000000001",
+            "amazon.it",
+        )
+        self.assertEqual(
+            product["images"],
+            [
+                "https://example.test/main.jpg",
+                "https://example.test/alt1.jpg",
+            ],
+        )
 
     def test_main_search_json(self) -> None:
         stdout = io.StringIO()
@@ -307,6 +340,106 @@ class AmazonCliTest(unittest.TestCase):
         self.assertIn("Price: €9.99", output)
         self.assertIn("Rating: 4.6/5", output)
         self.assertIn("  Connector Type: USB 3.2 Gen 2", output)
+        self.assertIn("Image: https://example.test/large.jpg", output)
+        self.assertNotIn("Features:", output)
+        self.assertNotIn("Description:", output)
+        self.assertNotIn("Images:", output)
+
+    def test_main_product_hides_long_fields_and_shows_images_with_flags(
+        self,
+    ) -> None:
+        stdout = io.StringIO()
+        with (
+            mock.patch.dict(
+                amazon.os.environ,
+                {"BYPARR_URL": "https://byparr.example"},
+                clear=True,
+            ),
+            mock.patch.object(
+                amazon,
+                "fetch_page",
+                return_value=(PRODUCT_HTML, "https://www.amazon.it/gp/aw/d/B07CVX3516"),
+            ),
+            redirect_stdout(stdout),
+        ):
+            code = amazon.main(["product", "B07CVX3516", "--json"])
+        self.assertEqual(code, 0)
+        default_payload = json.loads(stdout.getvalue())
+        self.assertNotIn("features", default_payload)
+        self.assertNotIn("description", default_payload)
+        self.assertNotIn("images", default_payload)
+        self.assertEqual(default_payload["image"], "https://example.test/large.jpg")
+
+        stdout = io.StringIO()
+        with (
+            mock.patch.dict(
+                amazon.os.environ,
+                {"BYPARR_URL": "https://byparr.example"},
+                clear=True,
+            ),
+            mock.patch.object(
+                amazon,
+                "fetch_page",
+                return_value=(PRODUCT_HTML, "https://www.amazon.it/gp/aw/d/B07CVX3516"),
+            ),
+            redirect_stdout(stdout),
+        ):
+            code = amazon.main(
+                [
+                    "product",
+                    "B07CVX3516",
+                    "--features",
+                    "--description",
+                    "--images",
+                ]
+            )
+        self.assertEqual(code, 0)
+        output = stdout.getvalue()
+        self.assertIn("Features:\n  - Fast data transfer", output)
+        self.assertIn("Description: A compact adapter.", output)
+        self.assertIn(
+            "Images:\n  https://example.test/large.jpg\n"
+            "  https://example.test/second.jpg",
+            output,
+        )
+
+        stdout = io.StringIO()
+        with (
+            mock.patch.dict(
+                amazon.os.environ,
+                {"BYPARR_URL": "https://byparr.example"},
+                clear=True,
+            ),
+            mock.patch.object(
+                amazon,
+                "fetch_page",
+                return_value=(PRODUCT_HTML, "https://www.amazon.it/gp/aw/d/B07CVX3516"),
+            ),
+            redirect_stdout(stdout),
+        ):
+            code = amazon.main(
+                [
+                    "product",
+                    "B07CVX3516",
+                    "--features",
+                    "--description",
+                    "--images",
+                    "--json",
+                ]
+            )
+        self.assertEqual(code, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(
+            payload["features"], ["Fast data transfer", "Sturdy metal housing"]
+        )
+        self.assertEqual(payload["description"], "A compact adapter.")
+        self.assertEqual(
+            payload["images"],
+            [
+                "https://example.test/large.jpg",
+                "https://example.test/second.jpg",
+            ],
+        )
 
     def test_main_error_output(self) -> None:
         stderr = io.StringIO()

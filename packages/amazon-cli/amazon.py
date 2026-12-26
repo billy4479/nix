@@ -349,6 +349,59 @@ def parse_details(soup: BeautifulSoup) -> dict[str, str]:
     return details
 
 
+GALLERY_RE = re.compile(
+    r"""['"]colorImages['"]\s*:\s*\{\s*['"]initial['"]\s*:\s*"""
+    r"""A\.\$\.parseJSON\(\s*(['"])(.*?)\1\s*\)""",
+    re.DOTALL,
+)
+
+
+def parse_images(soup: BeautifulSoup) -> list[str]:
+    images: list[str] = []
+
+    def add(value: object) -> None:
+        if not isinstance(value, str):
+            return
+        url = value.strip()
+        if url and url not in images:
+            images.append(url)
+
+    for script in soup.find_all("script"):
+        text = script.string or ""
+        if "colorImages" not in text:
+            continue
+        match = GALLERY_RE.search(text)
+        if not match:
+            continue
+        try:
+            gallery = json.loads(match.group(2))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(gallery, list):
+            for item in gallery:
+                if isinstance(item, dict):
+                    add(item.get("hiRes") or item.get("large"))
+
+    has_gallery = bool(images)
+    landing = soup.select_one("#landingImage") or soup.select_one(
+        "#main-image-container img"
+    )
+    if landing:
+        hires = landing.get("data-old-hires")
+        if hires:
+            add(hires)
+        elif not has_gallery:
+            add(landing.get("src") or landing.get("data-src"))
+
+    if not has_gallery:
+        for figure in soup.select("#altImages img"):
+            src = figure.get("src") or figure.get("data-old-hires")
+            if src and "play-icon-overlay" not in str(src):
+                add(src)
+
+    return images
+
+
 def parse_product(html: str, asin: str, domain: str) -> dict:
     soup = BeautifulSoup(html, "html.parser")
     title = first_text(soup, ("#productTitle", "#title span"))
@@ -409,17 +462,8 @@ def parse_product(html: str, asin: str, domain: str) -> dict:
         else None
     )
 
-    image_element = soup.select_one("#landingImage") or soup.select_one(
-        "#main-image-container img"
-    )
-    image = None
-    if image_element:
-        image = (
-            image_element.get("data-old-hires")
-            or image_element.get("src")
-            or image_element.get("data-src")
-        )
-        image = str(image) if image else None
+    images = parse_images(soup)
+    image = images[0] if images else None
 
     return {
         "asin": asin.upper(),
@@ -436,7 +480,39 @@ def parse_product(html: str, asin: str, domain: str) -> dict:
         "features": features,
         "description": description,
         "image": image,
+        "images": images,
     }
+
+
+def select_product_fields(
+    product: dict,
+    *,
+    include_features: bool = False,
+    include_description: bool = False,
+    include_images: bool = False,
+) -> dict:
+    keys = (
+        "asin",
+        "domain",
+        "url",
+        "title",
+        "brand",
+        "price",
+        "rating",
+        "reviews",
+        "availability",
+        "seller",
+        "details",
+    )
+    selected = {key: product.get(key) for key in keys}
+    if include_features:
+        selected["features"] = product.get("features") or []
+    if include_description:
+        selected["description"] = product.get("description")
+    selected["image"] = product.get("image")
+    if include_images:
+        selected["images"] = product.get("images") or []
+    return selected
 
 
 def format_search(payload: dict) -> str:
@@ -491,7 +567,11 @@ def format_product(product: dict) -> str:
             lines.append(f"  - {feature}")
     if product.get("description"):
         lines.append(f"Description: {product['description']}")
-    if product.get("image"):
+    if product.get("images"):
+        lines.append("Images:")
+        for image in product["images"]:
+            lines.append(f"  {image}")
+    elif product.get("image"):
         lines.append(f"Image: {product['image']}")
     return "\n".join(lines)
 
@@ -537,6 +617,21 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Amazon domain (default: from URL, ${DOMAIN_ENV} or {DEFAULT_DOMAIN})",
     )
     product.add_argument(
+        "--features",
+        action="store_true",
+        help="Include long product features/bullet points",
+    )
+    product.add_argument(
+        "--description",
+        action="store_true",
+        help="Include long product description",
+    )
+    product.add_argument(
+        "--images",
+        action="store_true",
+        help="Include all product image URLs",
+    )
+    product.add_argument(
         "-j",
         "--json",
         action="store_true",
@@ -579,10 +674,16 @@ def main(argv: list[str] | None = None) -> int:
             url = build_product_url(domain, asin)
             html, _ = fetch_page(url, byparr_url=byparr_url, attempts=PRODUCT_ATTEMPTS)
             product = parse_product(html, asin, domain)
+            payload = select_product_fields(
+                product,
+                include_features=args.features,
+                include_description=args.description,
+                include_images=args.images,
+            )
             if args.json:
-                print(json.dumps(product, indent=2, ensure_ascii=False))
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
             else:
-                print(format_product(product))
+                print(format_product(payload))
             return 0
     except (AmazonError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
