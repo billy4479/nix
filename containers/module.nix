@@ -63,7 +63,7 @@ let
       ) publishedPorts;
       outputRules = lib.concatMapStringsSep "\n" (
         p:
-        "    fib daddr type local ip daddr != 10.0.1.0/24 ${p.proto} dport ${p.hostPort} dnat ip to ${p.ip}:${p.containerPort}"
+        "    fib daddr type local ip daddr != 10.0.1.0/24 ip daddr != 127.0.0.53 ip daddr != 127.0.0.54 ${p.proto} dport ${p.hostPort} dnat ip to ${p.ip}:${p.containerPort}"
       ) publishedPorts;
     in
     # nftables
@@ -240,13 +240,28 @@ let
         description = "Network namespace for container ${name} (${ip})";
         after = [
           "network-pre.target"
-          "${bridgeName}-netdev.service"
-          "network-addresses-${bridgeName}.service"
-        ];
-        requires = [
-          "${bridgeName}-netdev.service"
-          "network-addresses-${bridgeName}.service"
-        ];
+        ]
+        ++ (
+          if config.networking.useNetworkd then
+            [
+              "systemd-networkd.service"
+              "sys-subsystem-net-devices-${bridgeName}.device"
+            ]
+          else
+            [
+              "${bridgeName}-netdev.service"
+              "network-addresses-${bridgeName}.service"
+            ]
+        );
+        wants = lib.optional config.networking.useNetworkd "systemd-networkd.service";
+        requires =
+          if config.networking.useNetworkd then
+            [ "sys-subsystem-net-devices-${bridgeName}.device" ]
+          else
+            [
+              "${bridgeName}-netdev.service"
+              "network-addresses-${bridgeName}.service"
+            ];
         partOf = [ "all-containers.target" ];
         serviceConfig = {
           Type = "oneshot";
@@ -312,12 +327,11 @@ let
 
         preStart = # sh
           ''
-                        
             ${volumeDirScript {
               inherit uid gid;
               inherit (cfg) volumes;
             }}
-                        ${cfg.extraPreStart}
+            ${cfg.extraPreStart}
           '';
 
         serviceConfig = {
