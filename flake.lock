@@ -172,10 +172,10 @@
         ]
       },
       "locked": {
-        "lastModified": 1795720465,
-        "narHash": "sha256-g8hwHP3yYVpMbDIcFCHsOmN2IL010Pivv3hsyapzpvg=",
+        "lastModified": 1798283973,
+        "narHash": "sha256-4fCTbVWU5NUNmA47VwfRncchtOc6auGrufhQtUeEaIQ=",
         "ref": "master",
-        "rev": "03adbf9ae5de7fbb836d2044e04c08ac8f73a540",
+        "rev": "6e66a36a64690da633993b1df31c45778a62b081",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/billy4479/ff.git"
