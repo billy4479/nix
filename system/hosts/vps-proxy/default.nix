@@ -29,6 +29,20 @@
   zramSwap.enable = true;
   services.smartd.enable = lib.mkForce false;
 
+  # IONOS boots this VPS with SeaBIOS (Legacy BIOS) when no ISO is attached,
+  # and OVMF (UEFI) when a recovery ISO is mounted. Install hybrid GRUB so
+  # both firmware modes boot directly without manual console intervention.
+  boot.loader = {
+    systemd-boot.enable = lib.mkForce false;
+    efi.canTouchEfiVariables = lib.mkForce false;
+    grub = {
+      enable = true;
+      device = "/dev/vda";
+      efiSupport = true;
+      efiInstallAsRemovable = true;
+    };
+  };
+
   services.prometheus.exporters.node = {
     enable = true;
     listenAddress = "10.100.0.1";
