@@ -25,7 +25,7 @@ let
     chromium
     less
     nh
-    nix
+    determinate-nix
     openssh
   ];
   path = lib.makeBinPath (

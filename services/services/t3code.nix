@@ -83,7 +83,7 @@ let
         less
         openssh
         android-tools
-        nix
+        determinate-nix
         nh
         attic-client
         git
