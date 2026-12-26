@@ -3,6 +3,8 @@
   (
     final: prev:
     {
+      determinate-nix = inputs.determinate.inputs.nix.packages.${system}.default;
+      nix-update = prev.nix-update.override { nix = final.determinate-nix; };
       inherit (inputs.ff.packages.${system}) ff;
       wa-backup = inputs.wa-backup.packages.${system}.default;
       # The app flake exposes the binary as `default`; no mc-java

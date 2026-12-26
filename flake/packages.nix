@@ -8,6 +8,8 @@ let
   inherit (pkgs) lib;
 
   flakePackages = rec {
+    inherit (pkgs) determinate-nix nix-update;
+
     # The full nginx runtime config as deployed on serverone,
     # validated with `nginx -t`; see containers/nginx/package.nix.
     nginx-config =
