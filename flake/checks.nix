@@ -10,6 +10,7 @@
   agent-vm = (pkgs.callPackage ../packages/agent-vm { }).tests.broker;
   agent-preview = pkgs.callPackage ../packages/agent-preview { };
   searxng-cli = (pkgs.callPackage ../packages/searxng-cli { }).tests.unit;
+  aliexpress-cli = (pkgs.callPackage ../packages/aliexpress-cli { }).tests.unit;
   amazon-cli = (pkgs.callPackage ../packages/amazon-cli { }).tests.unit;
   radicale =
     let

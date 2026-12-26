@@ -10,6 +10,7 @@ rec {
   agent-exec = callPackage ./agent-exec { };
   agent-preview = callPackage ./agent-preview { };
   agent-vm = callPackage ./agent-vm { };
+  aliexpress-cli = callPackage ./aliexpress-cli { };
   amazon-cli = callPackage ./amazon-cli { };
   flectar-mail = callPackage ./flectar-mail { };
   google-sans = callPackage ./google-sans { };

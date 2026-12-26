@@ -2,6 +2,7 @@
 with pkgs;
 [
   searxng-cli
+  aliexpress-cli
   amazon-cli
   read-nix-docs
   agent-up
