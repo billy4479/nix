@@ -2,6 +2,7 @@
 with pkgs;
 [
   searxng-cli
+  amazon-cli
   read-nix-docs
   agent-up
   curl

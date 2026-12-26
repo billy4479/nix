@@ -231,6 +231,7 @@ in
         PI_CODING_AGENT_DIR = "${home}/.pi/agent";
         T3CODE_PREVIEW_BROWSER_EXECUTABLE = "${lib.getExe development.chromium}";
         AGENTUP_URL = "https://agent-up.${domain}";
+        BYPARR_URL = "https://byparr.${domain}";
         WA_READER_URL = waReaderBackend;
         SEARXNG_BASE_URL = "https://searxng.${domain}";
         SEARXNG_SAFE_SEARCH = "0";
