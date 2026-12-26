@@ -31,6 +31,8 @@
 
       kdePackages.partitionmanager
 
+      moonfin
+
       pavucontrol
 
       nixfmt
