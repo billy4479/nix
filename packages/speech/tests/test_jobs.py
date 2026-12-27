@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 
-from speech_service.jobs import Job, JobCancelledError, JobManager, JobResult
+from speech_service.jobs import (
+    PRIORITY_HIGH,
+    PRIORITY_LOW,
+    Job,
+    JobCancelledError,
+    JobManager,
+    JobResult,
+)
+from speech_service.workers import _run_cancellable
 
 
 class JobManagerTests(unittest.TestCase):
@@ -134,6 +143,201 @@ class JobManagerTests(unittest.TestCase):
                 j.finished_at = time.time() - 10
             mgr.cleanup()
             self.assertEqual(mgr.stats()["total_stored"], 0)
+        finally:
+            mgr.stop()
+
+    def test_high_priority_suspends_and_resumes_low_priority(self) -> None:
+        events: list[str] = []
+        low_started = threading.Event()
+        low_suspended = threading.Event()
+        low_resumed = threading.Event()
+        high_gate = threading.Event()
+
+        def runner(job: Job) -> JobResult:
+            tag = job.params["tag"]
+            events.append(f"start:{tag}")
+            if tag == "low1":
+                job.set_process_hooks(
+                    suspend=low_suspended.set,
+                    resume=low_resumed.set,
+                )
+                low_started.set()
+                # Wait until we have been suspended and later resumed.
+                self.assertTrue(low_resumed.wait(timeout=5))
+            elif tag == "high1":
+                self.assertTrue(high_gate.wait(timeout=5))
+            events.append(f"end:{tag}")
+            return JobResult(content_type="text/plain", filename="out.txt", text=tag)
+
+        mgr = JobManager(self.work_dir, runner)
+        mgr.start()
+        try:
+            id_l1, d_l1 = mgr.create_job_dir()
+            l1 = mgr.submit(id_l1, "stt", {"tag": "low1"}, d_l1, priority=PRIORITY_LOW)
+            self.assertTrue(low_started.wait(timeout=2))
+
+            # Queue another low-priority job behind low1.
+            id_l2, d_l2 = mgr.create_job_dir()
+            l2 = mgr.submit(id_l2, "stt", {"tag": "low2"}, d_l2, priority=PRIORITY_LOW)
+
+            # Submit two high-priority jobs; low1 should immediately suspend.
+            id_h1, d_h1 = mgr.create_job_dir()
+            h1 = mgr.submit(
+                id_h1, "tts", {"tag": "high1"}, d_h1, priority=PRIORITY_HIGH
+            )
+            self.assertTrue(low_suspended.wait(timeout=2))
+            self.assertEqual(mgr.serialize(l1)["status"], "suspended")
+            self.assertEqual(mgr.stats()["suspended"], 1)
+
+            id_h2, d_h2 = mgr.create_job_dir()
+            h2 = mgr.submit(
+                id_h2, "tts", {"tag": "high2"}, d_h2, priority=PRIORITY_HIGH
+            )
+            self.assertEqual(mgr.serialize(h2)["queue_position"], 1)
+            # low2 sits behind high2 and suspended low1.
+            self.assertEqual(mgr.serialize(l2)["queue_position"], 3)
+
+            # Release high1; both high1 and high2 must finish before low1 resumes.
+            high_gate.set()
+            self.assertTrue(h1.done_event.wait(timeout=5))
+            self.assertTrue(h2.done_event.wait(timeout=5))
+            self.assertTrue(l1.done_event.wait(timeout=5))
+            self.assertTrue(l2.done_event.wait(timeout=5))
+
+            self.assertEqual(
+                events,
+                [
+                    "start:low1",
+                    "start:high1",
+                    "end:high1",
+                    "start:high2",
+                    "end:high2",
+                    "end:low1",
+                    "start:low2",
+                    "end:low2",
+                ],
+            )
+            self.assertEqual(mgr.stats()["suspended"], 0)
+        finally:
+            mgr.stop()
+
+    def test_real_subprocess_sigstop_and_sigcont_resume(self) -> None:
+        """Verify _run_cancellable suspends a real subprocess via SIGSTOP and resumes via SIGCONT."""
+        low_ready = threading.Event()
+        marker_file = self.work_dir / "low_started"
+        progress_file = self.work_dir / "low_progress"
+
+        # Child script writes a marker, then appends 5 lines (one every 0.05s) and prints done.
+        low_script = (
+            "import pathlib, time\n"
+            f"pathlib.Path({str(marker_file)!r}).write_text('ready')\n"
+            f"p = pathlib.Path({str(progress_file)!r})\n"
+            "for i in range(5):\n"
+            "    with p.open('a') as f:\n"
+            "        f.write(f'{i}\\n')\n"
+            "    time.sleep(0.05)\n"
+            "print('low-finished')\n"
+        )
+
+        def runner(job: Job) -> JobResult:
+            if job.params["tag"] == "low":
+                res = _run_cancellable([sys.executable, "-c", low_script], job)
+                return JobResult(
+                    content_type="text/plain",
+                    filename="low.txt",
+                    text=res.stdout.strip(),
+                )
+            res = _run_cancellable(
+                [
+                    sys.executable,
+                    "-c",
+                    "import time; time.sleep(0.2); print('high-finished')",
+                ],
+                job,
+            )
+            return JobResult(
+                content_type="text/plain",
+                filename="high.txt",
+                text=res.stdout.strip(),
+            )
+
+        mgr = JobManager(self.work_dir, runner)
+        mgr.start()
+        try:
+            id_low, d_low = mgr.create_job_dir()
+            low_job = mgr.submit(
+                id_low, "stt", {"tag": "low"}, d_low, priority=PRIORITY_LOW
+            )
+
+            deadline = time.time() + 5.0
+            while not marker_file.exists() and time.time() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(
+                marker_file.exists(), "low subprocess did not start in time"
+            )
+            low_ready.set()
+
+            id_high, d_high = mgr.create_job_dir()
+            high_job = mgr.submit(
+                id_high, "tts", {"tag": "high"}, d_high, priority=PRIORITY_HIGH
+            )
+
+            self.assertEqual(mgr.serialize(low_job)["status"], "suspended")
+            self.assertTrue(high_job.done_event.wait(timeout=5))
+            self.assertEqual(high_job.status, "completed")
+            self.assertEqual(high_job.result.text, "high-finished")
+
+            # Low job must resume from where it paused and complete all 5 iterations.
+            self.assertTrue(low_job.done_event.wait(timeout=5))
+            self.assertEqual(low_job.status, "completed")
+            self.assertEqual(low_job.result.text, "low-finished")
+            lines = progress_file.read_text().strip().splitlines()
+            self.assertEqual(lines, ["0", "1", "2", "3", "4"])
+        finally:
+            mgr.stop()
+
+    def test_cancel_suspended_subprocess(self) -> None:
+        marker_file = self.work_dir / "cancel_low_started"
+        low_script = (
+            "import pathlib, time\n"
+            f"pathlib.Path({str(marker_file)!r}).write_text('ready')\n"
+            "time.sleep(30)\n"
+        )
+        high_gate = threading.Event()
+
+        def runner(job: Job) -> JobResult:
+            if job.params["tag"] == "low":
+                _run_cancellable([sys.executable, "-c", low_script], job)
+            else:
+                high_gate.wait(timeout=5)
+            return JobResult(content_type="text/plain", filename="out.txt", text="ok")
+
+        mgr = JobManager(self.work_dir, runner)
+        mgr.start()
+        try:
+            id_low, d_low = mgr.create_job_dir()
+            low_job = mgr.submit(
+                id_low, "stt", {"tag": "low"}, d_low, priority=PRIORITY_LOW
+            )
+            deadline = time.time() + 5.0
+            while not marker_file.exists() and time.time() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(marker_file.exists())
+
+            id_high, d_high = mgr.create_job_dir()
+            high_job = mgr.submit(
+                id_high, "tts", {"tag": "high"}, d_high, priority=PRIORITY_HIGH
+            )
+            self.assertEqual(mgr.serialize(low_job)["status"], "suspended")
+
+            # Cancel the suspended low job while high is still running.
+            mgr.cancel(id_low)
+            self.assertTrue(low_job.done_event.wait(timeout=5))
+            self.assertEqual(low_job.status, "cancelled")
+
+            high_gate.set()
+            self.assertTrue(high_job.done_event.wait(timeout=5))
+            self.assertEqual(high_job.status, "completed")
         finally:
             mgr.stop()
 

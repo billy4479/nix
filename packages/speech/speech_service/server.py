@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
@@ -26,7 +26,7 @@ from .config import (
     normalize_lang,
     resolve_voice,
 )
-from .jobs import Job, JobManager, Runner
+from .jobs import PRIORITY_LOW, VALID_PRIORITIES, Job, JobManager, Runner
 from .workers import dispatch_job
 
 logging.basicConfig(
@@ -172,11 +172,24 @@ def create_app(
             "response_format": fmt,
         }
 
+    def _parse_priority(raw: str | None) -> str:
+        if raw is None or not raw.strip():
+            return PRIORITY_LOW
+        val = raw.strip().lower()
+        if val not in VALID_PRIORITIES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"unsupported priority {raw!r}; supported: {', '.join(VALID_PRIORITIES)}",
+            )
+        return val
+
     async def _submit_stt(
         file: UploadFile,
         language: str | None,
         response_format: str,
         prompt: str | None,
+        *,
+        priority: str = PRIORITY_LOW,
     ) -> Job:
         fmt = response_format.strip().lower()
         if fmt not in STT_FORMATS:
@@ -205,9 +218,9 @@ def create_app(
             "response_format": fmt,
             "prompt": prompt,
         }
-        return manager.submit(job_id, "stt", params, job_dir)
+        return manager.submit(job_id, "stt", params, job_dir, priority=priority)
 
-    # --- OpenAI-compatible synchronous FIFO endpoints ---
+    # --- OpenAI-compatible synchronous endpoints (default low priority) ---
 
     @app.post("/v1/audio/transcriptions")
     async def openai_transcriptions(
@@ -216,17 +229,25 @@ def create_app(
         language: str | None = Form(None),
         prompt: str | None = Form(None),
         response_format: str = Form("json"),
+        x_speech_priority: str | None = Header(default=None, alias="X-Speech-Priority"),
     ) -> Response:
         del model
-        job = await _submit_stt(file, language, response_format, prompt)
+        priority = _parse_priority(x_speech_priority)
+        job = await _submit_stt(
+            file, language, response_format, prompt, priority=priority
+        )
         await asyncio.to_thread(job.done_event.wait)
         return _result_response(job)
 
     @app.post("/v1/audio/speech")
-    async def openai_speech(req: SpeechRequest) -> Response:
+    async def openai_speech(
+        req: SpeechRequest,
+        x_speech_priority: str | None = Header(default=None, alias="X-Speech-Priority"),
+    ) -> Response:
+        priority = _parse_priority(x_speech_priority)
         params = _validate_tts(req)
         job_id, job_dir = manager.create_job_dir()
-        job = manager.submit(job_id, "tts", params, job_dir)
+        job = manager.submit(job_id, "tts", params, job_dir, priority=priority)
         await asyncio.to_thread(job.done_event.wait)
         return _result_response(job)
 
@@ -238,15 +259,23 @@ def create_app(
         language: str | None = Form(None),
         prompt: str | None = Form(None),
         response_format: str = Form("text"),
+        x_speech_priority: str | None = Header(default=None, alias="X-Speech-Priority"),
     ) -> dict[str, Any]:
-        job = await _submit_stt(file, language, response_format, prompt)
+        priority = _parse_priority(x_speech_priority)
+        job = await _submit_stt(
+            file, language, response_format, prompt, priority=priority
+        )
         return manager.serialize(job)
 
     @app.post("/v1/jobs/tts", status_code=202)
-    async def create_tts_job(req: SpeechRequest) -> dict[str, Any]:
+    async def create_tts_job(
+        req: SpeechRequest,
+        x_speech_priority: str | None = Header(default=None, alias="X-Speech-Priority"),
+    ) -> dict[str, Any]:
+        priority = _parse_priority(x_speech_priority)
         params = _validate_tts(req)
         job_id, job_dir = manager.create_job_dir()
-        job = manager.submit(job_id, "tts", params, job_dir)
+        job = manager.submit(job_id, "tts", params, job_dir, priority=priority)
         return manager.serialize(job)
 
     @app.get("/v1/jobs")

@@ -153,6 +153,30 @@ class ServerTests(unittest.TestCase):
         r_status = self.client.get(f"/v1/jobs/{job_id}")
         self.assertEqual(r_status.status_code, 200)
         self.assertEqual(r_status.json()["status"], "completed")
+        self.assertEqual(r_status.json()["priority"], "low")
+
+    def test_priority_header_validation_and_assignment(self) -> None:
+        r_high = self.client.post(
+            "/v1/jobs/tts",
+            headers={"X-Speech-Priority": "high"},
+            json={"input": "Priority test", "response_format": "mp3"},
+        )
+        self.assertEqual(r_high.status_code, 202)
+        self.assertEqual(r_high.json()["priority"], "high")
+
+        r_bad = self.client.post(
+            "/v1/jobs/tts",
+            headers={"X-Speech-Priority": "urgent"},
+            json={"input": "Priority test", "response_format": "mp3"},
+        )
+        self.assertEqual(r_bad.status_code, 400)
+
+        r_bad_api = self.client.post(
+            "/v1/audio/speech",
+            headers={"X-Speech-Priority": "invalid"},
+            json={"input": "Priority test"},
+        )
+        self.assertEqual(r_bad_api.status_code, 400)
 
 
 if __name__ == "__main__":

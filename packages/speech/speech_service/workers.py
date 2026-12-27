@@ -13,6 +13,7 @@ from .jobs import Job, JobCancelledError, JobResult
 
 
 def _run_cancellable(cmd: list[str], job: Job) -> subprocess.CompletedProcess[str]:
+    job.wait_if_suspended()
     if job.cancel_event.is_set():
         raise JobCancelledError("cancelled")
 
@@ -31,11 +32,29 @@ def _run_cancellable(cmd: list[str], job: Job) -> subprocess.CompletedProcess[st
             except ProcessLookupError:
                 pass
 
-    job.set_cancel_hook(kill_proc)
+    def suspend_proc() -> None:
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGSTOP)
+            except ProcessLookupError:
+                pass
+
+    def resume_proc() -> None:
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGCONT)
+            except ProcessLookupError:
+                pass
+
+    job.set_process_hooks(
+        cancel=kill_proc,
+        suspend=suspend_proc,
+        resume=resume_proc,
+    )
     try:
         stdout, stderr = proc.communicate()
     finally:
-        job.set_cancel_hook(None)
+        job.set_process_hooks(cancel=None, suspend=None, resume=None)
 
     if job.cancel_event.is_set():
         raise JobCancelledError("cancelled")

@@ -17,6 +17,7 @@ from speech_service import cli
 
 class _MockSpeechHandler(BaseHTTPRequestHandler):
     jobs: dict[str, dict[str, Any]] = {}
+    recorded_priorities: list[tuple[str, str | None]] = []
 
     def log_message(self, format: str, *args: Any) -> None:
         del format, args
@@ -84,10 +85,13 @@ class _MockSpeechHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         _ = self.rfile.read(length)
+        prio = self.headers.get("X-Speech-Priority")
+        self.recorded_priorities.append((self.path, prio))
         if self.path == "/v1/jobs/stt":
             job = {
                 "id": "jobstt1",
                 "kind": "stt",
+                "priority": prio or "low",
                 "status": "queued",
                 "queue_position": 1,
                 "created_at": 100.0,
@@ -99,6 +103,7 @@ class _MockSpeechHandler(BaseHTTPRequestHandler):
             job = {
                 "id": "jobtts1",
                 "kind": "tts",
+                "priority": prio or "low",
                 "status": "queued",
                 "queue_position": 1,
                 "created_at": 100.0,
@@ -117,6 +122,7 @@ class _MockSpeechHandler(BaseHTTPRequestHandler):
 class CliTests(unittest.TestCase):
     def setUp(self) -> None:
         _MockSpeechHandler.jobs = {}
+        _MockSpeechHandler.recorded_priorities = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), _MockSpeechHandler)
         self.port = self.server.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}"
@@ -168,6 +174,12 @@ class CliTests(unittest.TestCase):
         rc, out = self._run("voices")
         self.assertEqual(rc, 0)
         self.assertIn("if_sara", out)
+
+        # Verify CLI marks both STT and TTS submissions as high priority.
+        self.assertEqual(
+            _MockSpeechHandler.recorded_priorities,
+            [("/v1/jobs/stt", "high"), ("/v1/jobs/tts", "high")],
+        )
 
 
 if __name__ == "__main__":

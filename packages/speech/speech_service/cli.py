@@ -110,10 +110,12 @@ def _print_job(job: dict[str, Any], as_json: bool) -> None:
     if as_json:
         print(json.dumps(job, ensure_ascii=False))
         return
+    prio = job.get("priority")
+    prio_str = f" priority={prio}" if prio else ""
     pos = job.get("queue_position")
     pos_str = f" queue={pos}" if pos is not None else ""
     err_str = f" error={job['error']}" if job.get("error") else ""
-    print(f"{job['id']}  {job['kind']}  {job['status']}{pos_str}{err_str}")
+    print(f"{job['id']}  {job['kind']}  {job['status']}{prio_str}{pos_str}{err_str}")
 
 
 def cmd_stt(args: argparse.Namespace, base_url: str) -> int:
@@ -128,7 +130,10 @@ def cmd_stt(args: argparse.Namespace, base_url: str) -> int:
         "POST",
         f"{base_url}/v1/jobs/stt",
         data=body,
-        headers={"Content-Type": content_type},
+        headers={
+            "Content-Type": content_type,
+            "X-Speech-Priority": "high",
+        },
     )
     job = json.loads(resp_body.decode("utf-8"))
     if args.wait:
@@ -159,7 +164,10 @@ def cmd_tts(args: argparse.Namespace, base_url: str) -> int:
         "POST",
         f"{base_url}/v1/jobs/tts",
         data=json.dumps(req_body).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "X-Speech-Priority": "high",
+        },
     )
     job = json.loads(resp_body.decode("utf-8"))
     if args.wait:
@@ -181,11 +189,13 @@ def cmd_jobs(args: argparse.Namespace, base_url: str) -> int:
     now = time.time()
     for job in jobs:
         age = max(0, int(now - job.get("created_at", now)))
+        prio = job.get("priority", "")
+        prio_str = f"  {prio:<4}" if prio else ""
         pos = job.get("queue_position")
         pos_str = f" pos={pos}" if pos is not None else ""
         err = f" err={job['error']}" if job.get("error") else ""
         print(
-            f"{job['id']}  {job['kind']:<3}  {job['status']:<9}  {age:>4}s{pos_str}{err}"
+            f"{job['id']}  {job['kind']:<3}  {job['status']:<9}{prio_str}  {age:>4}s{pos_str}{err}"
         )
     return 0
 
