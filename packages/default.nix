@@ -38,5 +38,7 @@ rec {
     inherit (inputs) nixpkgs home-manager;
   };
   sdb = callPackage ./sdb { };
+  speech = callPackage ./speech { };
+  speech-cli = speech.cli;
   tizenbrew-installer = callPackage ./tizenbrew-installer { };
 }
