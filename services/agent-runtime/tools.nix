@@ -2,6 +2,7 @@
 with pkgs;
 [
   searxng-cli
+  speech-cli
   aliexpress-cli
   amazon-cli
   read-nix-docs

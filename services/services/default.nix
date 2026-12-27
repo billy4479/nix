@@ -43,6 +43,7 @@
     ./giuoco-del-divertimento.nix
     ./agent-up.nix
     ./quote-bot.nix
+    ./speech.nix
     ./yt.nix
 
     ./affine.nix
