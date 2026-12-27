@@ -1,5 +1,7 @@
 import io
 import json
+import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -9,18 +11,26 @@ import amazon
 SEARCH_HTML = """
 <html><body>
 <div data-component-type="s-search-result" data-asin="b0br3l78xn">
+  <a class="s-underline-text">Maggiori informazioni su questo annuncio</a>
   <h2><span>INIU USB C Cable</span></h2>
   <span class="a-price"><span class="a-offscreen">€9.99</span></span>
   <span class="a-icon-alt">4.7 out of 5 stars</span>
-  <div class="a-row a-size-small">4.7 4.7 out of 5 stars (15.5K)</div>
+  <div data-cy="reviews-block">4.7 4.7 out of 5 stars (15.5K)</div>
   <img class="s-image" src="https://example.test/a.jpg">
 </div>
 <div data-component-type="s-search-result" data-asin="B09LPXJ3RX">
+  <a class="s-underline-text">Weitere Informationen zu dieser Anzeige</a>
   <h2><span>Anker USB C Cable</span></h2>
   <span class="a-price"><span class="a-offscreen">€7.49</span></span>
-  <span class="a-icon-alt">4,5 out of 5 stars</span>
-  <div class="a-row a-size-small">4,5 out of 5 stars (73,8K)</div>
+  <span class="a-icon-alt">4,5 von 5 Sternen</span>
+  <div class="a-row a-size-small">4,5 von 5 Sternen (73,8K)</div>
   <img class="s-image" src="https://example.test/b.jpg">
+</div>
+<div data-component-type="s-search-result" data-asin="B0HJ7W4N7X">
+  <a class="s-underline-text">Maggiori informazioni su questo annuncio</a>
+  <h2><span>New Cable Without Reviews</span></h2>
+  <span class="a-price"><span class="a-offscreen">€4.99</span></span>
+  <div data-cy="reviews-block">Nuovo su Amazon nell'ultimo mese</div>
 </div>
 <div data-component-type="s-search-result" data-asin="B09LPXJ3RX">
   <h2><span>Duplicate ASIN</span></h2>
@@ -96,15 +106,15 @@ class AmazonCliTest(unittest.TestCase):
     def test_build_urls(self) -> None:
         self.assertEqual(
             amazon.build_search_url("amazon.it", "usb c cable"),
-            "https://www.amazon.it/gp/aw/s?k=usb+c+cable",
+            "https://www.amazon.it/s?k=usb+c+cable",
         )
         self.assertEqual(
             amazon.build_search_url("amazon.de", "usb c cable", page=2),
-            "https://www.amazon.de/gp/aw/s?k=usb+c+cable&page=2",
+            "https://www.amazon.de/s?k=usb+c+cable&page=2",
         )
         self.assertEqual(
             amazon.build_product_url("amazon.it", "B07CVX3516"),
-            "https://www.amazon.it/gp/aw/d/B07CVX3516",
+            "https://www.amazon.it/dp/B07CVX3516",
         )
 
     def test_parse_product_target(self) -> None:
@@ -142,59 +152,46 @@ class AmazonCliTest(unittest.TestCase):
                 "<html><title>Sorry! Something went wrong!</title></html>"
             )
         )
+        self.assertTrue(
+            amazon.is_blocked_page(
+                "<html>Click the button below to continue shopping</html>"
+            )
+        )
+        self.assertTrue(
+            amazon.is_blocked_page(
+                "<html><script>window.gokuProps = {};</script></html>"
+            )
+        )
         self.assertFalse(
             amazon.is_blocked_page(
                 "<html><title>Product</title><body>"
-                + "x" * 40_000
+                + "x" * 60_000
                 + " discuss automated access? no</body></html>"
             )
         )
 
-    def test_fetch_page_retries_blocked_page(self) -> None:
-        blocked = {
-            "status": 200,
-            "url": "https://www.amazon.it/gp/aw/s?k=x",
-            "response": "<html>Ci dispiace</html>",
-        }
-        good = {
-            "status": 200,
-            "url": "https://www.amazon.it/gp/aw/s?k=x",
-            "response": "<html>ok</html>",
-        }
+    def test_session_cache_roundtrip_and_expiry(self) -> None:
         with (
-            mock.patch.object(
-                amazon, "fetch_via_byparr", side_effect=[blocked, good]
-            ) as fetch,
-            mock.patch.object(amazon.time, "sleep") as sleep,
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(
+                amazon.os.environ, {amazon.CACHE_DIR_ENV: tmp}, clear=False
+            ),
         ):
-            html, final_url = amazon.fetch_page(
-                "https://www.amazon.it/gp/aw/s?k=x",
-                byparr_url="https://byparr.example",
-                attempts=3,
-                retry_delay=0.01,
+            self.assertIsNone(amazon.load_cached_session("amazon.it"))
+            session = {
+                "user_agent": "Mozilla/5.0 Test",
+                "cookies": {"aws-waf-token": "tok", "session-id": "123"},
+                "fetched_at": 1000.0,
+            }
+            amazon.save_cached_session("amazon.it", session)
+            loaded = amazon.load_cached_session("amazon.it", now=1100.0)
+            self.assertEqual(loaded, session)
+            expired = amazon.load_cached_session(
+                "amazon.it", now=1000.0 + amazon.SESSION_TTL_SECONDS + 1
             )
-        self.assertEqual(html, "<html>ok</html>")
-        self.assertEqual(final_url, good["url"])
-        self.assertEqual(fetch.call_count, 2)
-        sleep.assert_called_once_with(0.01)
-
-    def test_fetch_page_gives_up_after_attempts(self) -> None:
-        blocked = {
-            "status": 200,
-            "url": "https://www.amazon.it/gp/aw/s?k=x",
-            "response": "<html>Ci dispiace</html>",
-        }
-        with (
-            mock.patch.object(amazon, "fetch_via_byparr", return_value=blocked),
-            mock.patch.object(amazon.time, "sleep"),
-            self.assertRaises(amazon.AmazonError),
-        ):
-            amazon.fetch_page(
-                "https://www.amazon.it/gp/aw/s?k=x",
-                byparr_url="https://byparr.example",
-                attempts=3,
-                retry_delay=0,
-            )
+            self.assertIsNone(expired)
+            amazon.clear_cached_session("amazon.it")
+            self.assertIsNone(amazon.load_cached_session("amazon.it", now=1100.0))
 
     def test_fetch_via_byparr_request_and_validation(self) -> None:
         response = mock.MagicMock()
@@ -212,19 +209,207 @@ class AmazonCliTest(unittest.TestCase):
             amazon.urllib.request, "urlopen", return_value=response
         ) as urlopen:
             solution = amazon.fetch_via_byparr(
-                "https://www.amazon.it/gp/aw/s?k=x", "https://byparr.example/"
+                "https://www.amazon.it/s?k=x", "https://byparr.example/"
             )
         self.assertEqual(solution["response"], "<html>ok</html>")
         request = urlopen.call_args.args[0]
         self.assertEqual(request.full_url, "https://byparr.example/v1")
         payload = json.loads(request.data.decode())
         self.assertEqual(payload["cmd"], "request.get")
-        self.assertEqual(payload["url"], "https://www.amazon.it/gp/aw/s?k=x")
-        self.assertEqual(payload["max_timeout"], amazon.BYPARR_MAX_TIMEOUT_SECONDS)
+        self.assertEqual(payload["url"], "https://www.amazon.it/s?k=x")
+        self.assertEqual(payload["maxTimeout"], amazon.BYPARR_MAX_TIMEOUT_SECONDS)
+        self.assertIs(payload["blockMedia"], True)
+        self.assertNotIn("returnOnlyCookies", payload)
+
+    def test_fetch_via_byparr_return_only_cookies(self) -> None:
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps(
+            {
+                "status": "ok",
+                "solution": {
+                    "status": 200,
+                    "url": "https://www.amazon.it/",
+                    "cookies": [{"name": "aws-waf-token", "value": "abc"}],
+                    "userAgent": "Mozilla/5.0",
+                },
+            }
+        ).encode()
+        with mock.patch.object(
+            amazon.urllib.request, "urlopen", return_value=response
+        ) as urlopen:
+            solution = amazon.fetch_via_byparr(
+                "https://www.amazon.it/",
+                "https://byparr.example/",
+                return_only_cookies=True,
+            )
+        self.assertEqual(solution["cookies"][0]["name"], "aws-waf-token")
+        payload = json.loads(urlopen.call_args.args[0].data.decode())
+        self.assertIs(payload["returnOnlyCookies"], True)
+
+    def test_fetch_page_uses_cached_session_directly(self) -> None:
+        cached = {
+            "user_agent": "Mozilla/5.0",
+            "cookies": {"aws-waf-token": "tok"},
+            "fetched_at": time.time(),
+        }
+        with (
+            mock.patch.object(amazon, "load_cached_session", return_value=cached),
+            mock.patch.object(amazon, "bootstrap_session") as bootstrap,
+            mock.patch.object(
+                amazon,
+                "fetch_direct",
+                return_value=(
+                    200,
+                    '<html><div id="search">ok</div></html>',
+                    "https://www.amazon.it/s?k=x",
+                    {"session-id": "new-id"},
+                ),
+            ) as direct,
+            mock.patch.object(amazon, "save_cached_session") as save_cache,
+        ):
+            html, final_url = amazon.fetch_page(
+                "https://www.amazon.it/s?k=x",
+                domain="amazon.it",
+                byparr_url="https://byparr.example",
+                attempts=3,
+                retry_delay=0,
+                validator=amazon.validate_search_html,
+            )
+        self.assertIn('id="search"', html)
+        self.assertEqual(final_url, "https://www.amazon.it/s?k=x")
+        bootstrap.assert_not_called()
+        direct.assert_called_once()
+        save_cache.assert_called_once()
+        self.assertEqual(cached["cookies"]["session-id"], "new-id")
+
+    def test_fetch_page_refreshes_session_after_block(self) -> None:
+        stale = {
+            "user_agent": "Mozilla/5.0",
+            "cookies": {"aws-waf-token": "old"},
+            "fetched_at": time.time(),
+        }
+        fresh = {
+            "user_agent": "Mozilla/5.0",
+            "cookies": {"aws-waf-token": "new"},
+            "fetched_at": time.time(),
+        }
+        with (
+            mock.patch.object(amazon, "load_cached_session", return_value=stale),
+            mock.patch.object(amazon, "clear_cached_session") as clear_cache,
+            mock.patch.object(
+                amazon, "bootstrap_session", return_value=fresh
+            ) as bootstrap,
+            mock.patch.object(
+                amazon,
+                "fetch_direct",
+                side_effect=[
+                    (
+                        200,
+                        "<html>Ci dispiace</html>",
+                        "https://www.amazon.it/s?k=x",
+                        {},
+                    ),
+                    (
+                        200,
+                        '<html><div id="search">ok</div></html>',
+                        "https://www.amazon.it/s?k=x",
+                        {},
+                    ),
+                ],
+            ) as direct,
+            mock.patch.object(amazon.time, "sleep") as sleep,
+        ):
+            html, final_url = amazon.fetch_page(
+                "https://www.amazon.it/s?k=x",
+                domain="amazon.it",
+                byparr_url="https://byparr.example",
+                attempts=3,
+                retry_delay=0.01,
+                validator=amazon.validate_search_html,
+            )
+        self.assertIn('id="search"', html)
+        self.assertEqual(final_url, "https://www.amazon.it/s?k=x")
+        clear_cache.assert_called_once_with("amazon.it")
+        bootstrap.assert_called_once_with("amazon.it", "https://byparr.example")
+        self.assertEqual(direct.call_count, 2)
+        sleep.assert_called_once_with(0.01)
+
+    def test_fetch_page_falls_back_to_byparr_when_direct_unreachable(self) -> None:
+        cached = {
+            "user_agent": "Mozilla/5.0",
+            "cookies": {"aws-waf-token": "tok"},
+            "fetched_at": time.time(),
+        }
+        good = {
+            "status": 200,
+            "url": "https://www.amazon.it/dp/B07CVX3516",
+            "response": '<html><span id="productTitle">Ok</span></html>',
+        }
+        with (
+            mock.patch.object(amazon, "load_cached_session", return_value=cached),
+            mock.patch.object(
+                amazon,
+                "fetch_direct",
+                side_effect=amazon.DirectNetworkError("no route to host"),
+            ),
+            mock.patch.object(
+                amazon, "fetch_via_byparr", return_value=good
+            ) as via_byparr,
+        ):
+            html, final_url = amazon.fetch_page(
+                "https://www.amazon.it/dp/B07CVX3516",
+                domain="amazon.it",
+                byparr_url="https://byparr.example",
+                attempts=3,
+                retry_delay=0,
+                validator=amazon.validate_product_html,
+            )
+        self.assertIn("productTitle", html)
+        self.assertEqual(final_url, good["url"])
+        via_byparr.assert_called_once_with(
+            "https://www.amazon.it/dp/B07CVX3516", "https://byparr.example"
+        )
+
+    def test_fetch_page_gives_up_after_attempts(self) -> None:
+        fresh = {
+            "user_agent": "Mozilla/5.0",
+            "cookies": {"aws-waf-token": "new"},
+            "fetched_at": time.time(),
+        }
+        blocked_byparr = {
+            "status": 200,
+            "url": "https://www.amazon.it/s?k=x",
+            "response": "<html>Ci dispiace</html>",
+        }
+        with (
+            mock.patch.object(amazon, "load_cached_session", return_value=None),
+            mock.patch.object(amazon, "clear_cached_session"),
+            mock.patch.object(amazon, "bootstrap_session", return_value=fresh),
+            mock.patch.object(
+                amazon,
+                "fetch_direct",
+                return_value=(
+                    200,
+                    "<html>Ci dispiace</html>",
+                    "https://www.amazon.it/s?k=x",
+                    {},
+                ),
+            ),
+            mock.patch.object(amazon, "fetch_via_byparr", return_value=blocked_byparr),
+            mock.patch.object(amazon.time, "sleep"),
+            self.assertRaises(amazon.AmazonError),
+        ):
+            amazon.fetch_page(
+                "https://www.amazon.it/s?k=x",
+                domain="amazon.it",
+                byparr_url="https://byparr.example",
+                attempts=3,
+                retry_delay=0,
+            )
 
     def test_parse_search_results(self) -> None:
         results = amazon.parse_search_results(SEARCH_HTML, "amazon.it")
-        self.assertEqual(len(results), 2)
+        self.assertEqual(len(results), 3)
         first = results[0]
         self.assertEqual(first["position"], 1)
         self.assertEqual(first["asin"], "B0BR3L78XN")
@@ -236,6 +421,13 @@ class AmazonCliTest(unittest.TestCase):
         self.assertEqual(first["image"], "https://example.test/a.jpg")
         self.assertEqual(results[1]["rating"], "4.5")
         self.assertEqual(results[1]["reviews"], "73,8K")
+        self.assertIsNone(results[2]["reviews"])
+
+    def test_clean_brand_localized(self) -> None:
+        self.assertEqual(amazon.clean_brand("Visit the Syntech Store"), "Syntech")
+        self.assertEqual(amazon.clean_brand("Visita lo Store di Anker"), "Anker")
+        self.assertEqual(amazon.clean_brand("Besuche den UGREEN-Store"), "UGREEN")
+        self.assertEqual(amazon.clean_brand("Marca: Sony"), "Sony")
 
     def test_parse_product(self) -> None:
         product = amazon.parse_product(PRODUCT_HTML, "b07cvx3516", "amazon.it")
@@ -300,7 +492,7 @@ class AmazonCliTest(unittest.TestCase):
                 "fetch_page",
                 return_value=(
                     SEARCH_HTML,
-                    "https://www.amazon.it/gp/aw/s?k=usb+c+cable",
+                    "https://www.amazon.it/s?k=usb+c+cable",
                 ),
             ) as fetch,
             redirect_stdout(stdout),
@@ -313,8 +505,9 @@ class AmazonCliTest(unittest.TestCase):
         self.assertEqual(payload["count"], 1)
         self.assertEqual(payload["results"][0]["asin"], "B0BR3L78XN")
         self.assertEqual(
-            fetch.call_args.args[0], "https://www.amazon.it/gp/aw/s?k=usb+c+cable"
+            fetch.call_args.args[0], "https://www.amazon.it/s?k=usb+c+cable"
         )
+        self.assertEqual(fetch.call_args.kwargs["domain"], "amazon.it")
         self.assertEqual(fetch.call_args.kwargs["byparr_url"], "https://byparr.example")
 
     def test_main_product_text_uses_url_domain(self) -> None:
@@ -328,7 +521,7 @@ class AmazonCliTest(unittest.TestCase):
             mock.patch.object(
                 amazon,
                 "fetch_page",
-                return_value=(PRODUCT_HTML, "https://www.amazon.de/gp/aw/d/B07CVX3516"),
+                return_value=(PRODUCT_HTML, "https://www.amazon.de/dp/B07CVX3516"),
             ),
             redirect_stdout(stdout),
         ):
@@ -358,7 +551,7 @@ class AmazonCliTest(unittest.TestCase):
             mock.patch.object(
                 amazon,
                 "fetch_page",
-                return_value=(PRODUCT_HTML, "https://www.amazon.it/gp/aw/d/B07CVX3516"),
+                return_value=(PRODUCT_HTML, "https://www.amazon.it/dp/B07CVX3516"),
             ),
             redirect_stdout(stdout),
         ):
@@ -380,7 +573,7 @@ class AmazonCliTest(unittest.TestCase):
             mock.patch.object(
                 amazon,
                 "fetch_page",
-                return_value=(PRODUCT_HTML, "https://www.amazon.it/gp/aw/d/B07CVX3516"),
+                return_value=(PRODUCT_HTML, "https://www.amazon.it/dp/B07CVX3516"),
             ),
             redirect_stdout(stdout),
         ):
@@ -413,7 +606,7 @@ class AmazonCliTest(unittest.TestCase):
             mock.patch.object(
                 amazon,
                 "fetch_page",
-                return_value=(PRODUCT_HTML, "https://www.amazon.it/gp/aw/d/B07CVX3516"),
+                return_value=(PRODUCT_HTML, "https://www.amazon.it/dp/B07CVX3516"),
             ),
             redirect_stdout(stdout),
         ):
