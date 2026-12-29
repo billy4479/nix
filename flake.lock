@@ -962,11 +962,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798024971,
-        "narHash": "sha256-tYjAO6IbHC8usUTPg80YQSIM5uUYbotIkmXhP9JNBnc=",
+        "lastModified": 1798541179,
+        "narHash": "sha256-probSwc6fximMGGQ8D6AnOZiGZ4/9l7PJ1TgjZNcGAI=",
         "owner": "billy4479",
         "repo": "yt",
-        "rev": "c9a8ed39140f4d36e96edcd34b4b9c1213bec133",
+        "rev": "b60836f4c709f3a694fbb4cb8cfeb445f6e7a7c4",
         "type": "github"
       },
       "original": {
